@@ -146,6 +146,32 @@ Reading a capture file (`Network.offline`) does not need root. The command
 returns `1` and prints the error when the settings are wrong, and `130` when
 you stop it with `Ctrl+C`.
 
+### Proxy
+
+With a `Proxy` section in the settings, SniParInject doesn't sniff: the game
+connects to it, it forwards every connection to `Server.ip` and
+`Server.port`, and it prints the packets that pass through, both ways.
+
+```yaml
+Server:
+  ip: 52.174.196.146
+  port: 5122
+
+Proxy:
+  listen: 127.0.0.1:15122
+```
+
+When the game takes the server address from another server (for example
+after its login), redirect the connections of your user to the proxy, and
+run the proxy as root so its own connection reaches the real server:
+
+```bash
+sudo iptables -t nat -A OUTPUT -p tcp -d 52.174.196.146 --dport 5122 \
+     -m owner --uid-owner "${USER}" -j REDIRECT --to-ports 15122
+sudo sniparinject settings.yml
+# Remove the rule when you finish: the same command with -D instead of -A.
+```
+
 ### Example
 
 This example is for the game `Mana Plus`.

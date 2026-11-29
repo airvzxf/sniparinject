@@ -6,6 +6,15 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Proxy mode: with a `Proxy` section (`listen`, by default
+  `127.0.0.1:15122`) SniParInject listens for the game client, forwards each
+  connection to the server and parses the packets of both directions. The
+  settings check needs `Server.ip`, `Server.port` and the `tcp` protocol
+  for it. The man page and the README show how to redirect the game to the
+  proxy with iptables.
+
 ## [1.2.0] - 2026-11-28
 
 ### Added

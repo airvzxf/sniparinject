@@ -10,7 +10,9 @@ from importlib.metadata import PackageNotFoundError, version
 import yaml
 
 from .core.errors import GameError
+from .core.settings import Settings
 from .network_sniffer import NetworkSniffer
+from .proxy import GameProxy
 
 
 def package_version() -> str:
@@ -38,7 +40,8 @@ def build_parser() -> argparse.ArgumentParser:
         description='Sniff the network packets of a game and print them as '
                     'the settings file describes. Sniffing a network '
                     'interface needs root permissions; reading a capture '
-                    'file (Network.offline) does not.',
+                    'file (Network.offline) does not. With a Proxy section '
+                    'the game connects through SniParInject instead.',
         epilog='The settings keys are described in sniparinject-settings(5).',
     )
     parser.add_argument('settings', help='the YAML settings file')
@@ -47,9 +50,26 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def create_runner(settings_path: str) -> NetworkSniffer | GameProxy:
+    """
+    Choose how the packets are read: through the proxy when the settings
+    have a `Proxy` section, otherwise with the sniffer.
+
+    :type settings_path: str
+    :param settings_path: The path of the YAML file with settings.
+
+    :rtype: NetworkSniffer | GameProxy
+    :return: The sniffer or the proxy, ready to start.
+    """
+    settings = Settings(settings_path).get_dictionary()
+    if isinstance(settings, dict) and 'Proxy' in settings:
+        return GameProxy(settings_path)
+    return NetworkSniffer(settings_path)
+
+
 def main(argv: list[str] | None = None) -> int:
     """
-    Run the sniffer with the settings file given in the arguments.
+    Run the sniffer, or the proxy, with the settings file given in the arguments.
 
     :type argv: list[str] | None
     :param argv: The arguments, without the program name. None reads sys.argv.
@@ -59,7 +79,7 @@ def main(argv: list[str] | None = None) -> int:
     """
     arguments = build_parser().parse_args(argv)
     try:
-        NetworkSniffer(arguments.settings).start()
+        create_runner(arguments.settings).start()
     except KeyboardInterrupt:
         return 130
     except (GameError, OSError, ValueError, yaml.YAMLError) as error:

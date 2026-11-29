@@ -15,6 +15,7 @@ from .structs import STRUCT_TYPES
 
 PROTOCOLS = ('tcp', 'udp')
 OUTPUT_SIZES = ('zero_fill', 'fill', 'fill_left')
+DEFAULT_LISTEN = ('127.0.0.1', 15122)
 
 
 # pylint: disable=too-few-public-methods
@@ -76,6 +77,24 @@ class Settings:
             return None
 
 
+def load_settings(settings_path: str) -> dict:
+    """
+    Read the settings file, print it, and check it.
+
+    :type settings_path: str
+    :param settings_path: The path of the YAML file with settings.
+
+    :rtype: dict
+    :return: The checked settings.
+    """
+    print()
+    print('=== Settings ===')
+    settings = Settings(settings_path).get_dictionary()
+    print(settings)
+    validate_settings(settings)
+    return settings
+
+
 def validate_settings(settings: Any) -> None:
     """
     Check that the settings have the shape the sniffer and the parser need.
@@ -103,6 +122,7 @@ def validate_settings(settings: Any) -> None:
         known = ', '.join(PROTOCOLS)
         problems.append(f'Server.protocol `{protocol}` is not one of {known}.')
 
+    _check_proxy(settings, server, problems)
     game = _check_mapping(settings, 'Game', problems, required=True)
     if 'Game' in settings and not game.get('host') and not game.get('node'):
         problems.append('Game needs the `host` or the `node` settings.')
@@ -115,6 +135,72 @@ def validate_settings(settings: Any) -> None:
 
     if problems:
         raise SettingsError('The settings are not valid:\n  - ' + '\n  - '.join(problems))
+
+
+def parse_listen(listen: Any) -> tuple[str, int]:
+    """
+    Read the address where the proxy listens.
+
+    :type listen: Any
+    :param listen: `address:port`, `:port`, a port number, or None.
+
+    :rtype: tuple[str, int]
+    :return: The address and the port. The address is 127.0.0.1 when it is
+             missing, and None gives 127.0.0.1:15122.
+
+    :raises ValueError: When the value is not an address and a port.
+    """
+    if listen is None:
+        return DEFAULT_LISTEN
+
+    host, separator, port = str(listen).rpartition(':')
+    if not separator:
+        host = ''
+    host = host.strip('[]') or DEFAULT_LISTEN[0]
+    if isinstance(listen, bool) or not port.strip().isdigit() or not 1 <= int(port) <= 65535:
+        raise ValueError(f'Proxy.listen `{listen}` must be `address:port` with a port'
+                         ' from 1 to 65535.')
+
+    return host, int(port)
+
+
+def _check_proxy(settings: dict, server: dict, problems: list[str]) -> None:
+    """
+    Check the `Proxy` settings. The proxy forwards the connections to the
+    server, so it needs its address and port, and it only works with TCP.
+
+    :type settings: dict
+    :param settings: All the settings.
+
+    :type server: dict
+    :param server: The `Server` settings.
+
+    :type problems: list[str]
+    :param problems: The list where the problems are added.
+
+    :rtype: None
+    :return: Nothing.
+    """
+    if 'Proxy' not in settings:
+        return
+
+    proxy = settings['Proxy']
+    if proxy is None:
+        proxy = {}
+    if not isinstance(proxy, dict):
+        problems.append('Proxy must be a mapping.')
+        return
+
+    try:
+        parse_listen(proxy.get('listen'))
+    except ValueError as error:
+        problems.append(str(error))
+
+    for key in ('ip', 'port'):
+        if not server.get(key):
+            problems.append(f'Proxy needs Server.{key}, the server it connects to.')
+    if str(server.get('protocol') or 'tcp').lower() != 'tcp':
+        problems.append('Proxy only works with Server.protocol `tcp`.')
 
 
 def _check_display(display: dict, problems: list[str]) -> None:
