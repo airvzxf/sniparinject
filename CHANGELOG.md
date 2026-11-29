@@ -20,7 +20,14 @@ project uses [Semantic Versioning](https://semver.org/).
   packet is `raw` hexadecimal bytes, or an action id `packet` with its
   `values` packed with the action structs. It goes between two game packets,
   so the real traffic is never split. Without permission to read the keys
-  the proxy keeps running. New dependency: `evdev`.
+  the proxy keeps running. New dependency: `evdev`. Each injected packet,
+  or the missing connection for it, is also written to `Display.log_file`.
+
+### Changed
+
+- Every line of `Display.log_file` starts with the local date and time in
+  milliseconds (`2026-11-29 09:46:21.123 <-- Being name | ...`), so the log
+  can be matched with other recordings of the same session.
 
 ## [1.2.0] - 2026-11-28
 

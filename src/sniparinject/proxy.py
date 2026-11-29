@@ -9,6 +9,7 @@ from asyncio import StreamReader, StreamWriter
 from logging import getLogger
 
 # pylint: disable=import-error
+from .core.display import log
 from .core.game import Game
 from .core.inject import Injection, build_injections
 from .core.settings import load_settings, parse_listen
@@ -211,11 +212,24 @@ class GameProxy:
         """
         direction = self.directions.get(injection.side)
         if direction is None:
-            print(f'Inject: {injection.keys} -> no connection to send the packet.')
+            self._report(f'Inject: {injection.keys} -> no connection to send the packet.')
             return
 
-        print(f'Inject: {injection}')
+        self._report(f'Inject: {injection}')
         direction.inject(injection.data)
+
+    def _report(self, message: str) -> None:
+        """
+        Print a message on the console and append it to the log file.
+
+        :type message: str
+        :param message: The plain message.
+
+        :rtype: None
+        :return: Nothing.
+        """
+        print(message)
+        log(self.settings_path, message)
 
     def _create_keyboard(self, settings: dict) -> KeyboardListener | None:
         """

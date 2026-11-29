@@ -267,7 +267,8 @@ expressions that match anywhere in the line, without its colors: `include`
 prints only the lines that match one of them, and `exclude` hides the lines
 that match any of them. `log_file` appends every line, also the hidden ones, to
 a file (relative to the settings file), so you can search it later with
-`grep`. Like the rest of the settings, it is read again when the file changes.
+`grep`. Each line starts with the local date and time in milliseconds, and
+the proxy also writes there the packets it injects. Like the rest of the settings, it is read again when the file changes.
 
 ```yaml
 Display:

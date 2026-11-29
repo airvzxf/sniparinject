@@ -282,9 +282,9 @@ Game:
 
 
 class TestGameProxyInject:
-    def proxy(self, tmp_path: Path) -> GameProxy:
+    def proxy(self, tmp_path: Path, extra: str = '') -> GameProxy:
         settings = tmp_path / 'settings.yml'
-        settings.write_text(SETTINGS, encoding='utf-8')
+        settings.write_text(SETTINGS + extra, encoding='utf-8')
         return GameProxy(str(settings))
 
     def test_keyboard(self, tmp_path: Path, capsys: pytest.CaptureFixture):
@@ -300,7 +300,7 @@ class TestGameProxyInject:
         assert 'install the evdev package' in caplog.text
 
     def test_inject(self, tmp_path: Path, capsys: pytest.CaptureFixture):
-        proxy = self.proxy(tmp_path)
+        proxy = self.proxy(tmp_path, 'Display:\n  log_file: out.log\n')
         injection = proxy.keyboard.combinations[0][2]
 
         proxy.inject(injection)
@@ -310,6 +310,12 @@ class TestGameProxyInject:
         proxy.inject(injection)
         proxy.directions['node'].inject.assert_called_once_with(b'\x7d\x00')
         assert 'rightctrl+1 -> node 7d 00' in capsys.readouterr().out
+
+        lines = (tmp_path / 'out.log').read_text(encoding='utf-8').splitlines()
+        assert [line.split(' ', 2)[2] for line in lines] == [
+            'Inject: rightctrl+1 -> no connection to send the packet.',
+            'Inject: rightctrl+1 -> node 7d 00',
+        ]
 
     def test_newer_connection_keeps_its_directions(self, tmp_path: Path):
         proxy = self.proxy(tmp_path)

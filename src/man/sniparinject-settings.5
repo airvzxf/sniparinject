@@ -275,6 +275,11 @@ Do not print the lines that match any pattern.
 Append every packet line to this file, without colors, also the lines that
 the filters hide, so the file can be searched later, for example with
 .BR grep (1).
+Every line starts with the local date and time in milliseconds, for example
+.BR "2026\-11\-29 09:46:21.123" .
+The proxy also writes there each packet that a key combination of
+.B Inject
+sends.
 A relative path is relative to the settings file.
 .PP
 For example, print only the lines from the server and not the ticks:
