@@ -3,13 +3,15 @@
 """
 Unit Test.
 """
+import re
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from pytest import mark
 
-from src.sniparinject.core.display import is_shown, resolve_path, show, strip_style
+from src.sniparinject.core.display import is_shown, log, resolve_path, show, strip_style
 
+STAMP = r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} '
 COLORED = '\x1b[00;93;44m<-- Being name\x1b[0m\x1b[00;30;44m |\x1b[0m'
 
 
@@ -59,7 +61,21 @@ class TestDisplay:
         show(settings, '--> Tick |')
 
         mock_print.assert_called_once_with(COLORED)
-        assert (tmp_path / 'out.log').read_text(encoding='utf-8') == '<-- Being name |\n--> Tick |\n'
+        text = (tmp_path / 'out.log').read_text(encoding='utf-8')
+        assert re.fullmatch(f'{STAMP}<-- Being name \\|\n{STAMP}--> Tick \\|\n', text)
+
+    def test_log_stamps_every_line(self, tmp_path: Path):
+        settings = write_settings(tmp_path, 'Display:\n  log_file: out.log\n')
+
+        log(settings, 'HOST | ID 0x88 | 00\n     |-> 880000')
+
+        text = (tmp_path / 'out.log').read_text(encoding='utf-8')
+        assert re.fullmatch(f'{STAMP}HOST \\| ID 0x88 \\| 00\n{STAMP}     \\|-> 880000\n', text)
+
+    def test_log_without_log_file(self, tmp_path: Path):
+        log(write_settings(tmp_path, ''), 'Inject: rightctrl+1')
+
+        assert list(tmp_path.iterdir()) == [tmp_path / 'settings.yml']
 
     @patch('src.sniparinject.core.display.logger')
     @patch('builtins.print')

@@ -172,6 +172,29 @@ sudo sniparinject settings.yml
 # Remove the rule when you finish: the same command with -D instead of -A.
 ```
 
+### Inject
+
+With an `Inject` section, a key combination sends a packet through the
+proxy: `node` to the server as if the game sent it, `host` to the game as if
+the server sent it. Build it from an action of `Game.<side>.actions` with
+`packet` and `values`, or give the bytes with `raw`. The keys are read from
+`/dev/input` (root or the `input` group), so they work while the game has
+the focus and the game still gets them: use keys the game ignores.
+
+```yaml
+Inject:
+  keys:
+    rightctrl+1:
+      side: node
+      packet: 0x89
+      values: [0x0f, 7]
+    rightctrl+2:
+      side: node
+      raw: 7d 00
+```
+
+A packet is sent between two game packets, never in the middle of one.
+
 ### Example
 
 This example is for the game `Mana Plus`.
@@ -244,7 +267,8 @@ expressions that match anywhere in the line, without its colors: `include`
 prints only the lines that match one of them, and `exclude` hides the lines
 that match any of them. `log_file` appends every line, also the hidden ones, to
 a file (relative to the settings file), so you can search it later with
-`grep`. Like the rest of the settings, it is read again when the file changes.
+`grep`. Each line starts with the local date and time in milliseconds, and
+the proxy also writes there the packets it injects. Like the rest of the settings, it is read again when the file changes.
 
 ```yaml
 Display:

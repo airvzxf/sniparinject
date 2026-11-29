@@ -4,6 +4,7 @@
 Show the packet lines on the console, filtered by the `Display` settings.
 """
 import re
+from datetime import datetime
 from functools import lru_cache
 from logging import getLogger
 from pathlib import Path
@@ -37,13 +38,35 @@ def show(settings_path: str, message: str) -> None:
     """
     display = _get_display_settings(settings_path)
     plain = strip_style(message)
-
-    log_file = display.get('log_file')
-    if log_file:
-        _write_log(resolve_path(settings_path, str(log_file)), plain)
+    log(settings_path, plain)
 
     if is_shown(plain, display.get('include'), display.get('exclude')):
         print(message)
+
+
+def log(settings_path: str, message: str) -> None:
+    """
+    Append a message to the `Display.log_file`, when the settings have one.
+
+    Every line starts with the local date and time, in milliseconds, so the
+    log can be matched with other recordings of the same session.
+
+    :type settings_path: str
+    :param settings_path: The path of the YAML file with settings.
+
+    :type message: str
+    :param message: The plain message, one or more lines.
+
+    :rtype: None
+    :return: Nothing.
+    """
+    log_file = _get_display_settings(settings_path).get('log_file')
+    if not log_file:
+        return
+
+    stamp = datetime.now().isoformat(sep=' ', timespec='milliseconds')
+    text = '\n'.join(f'{stamp} {line}' for line in message.split('\n'))
+    _write_log(resolve_path(settings_path, str(log_file)), text)
 
 
 def strip_style(message: str) -> str:
