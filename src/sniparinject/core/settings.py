@@ -11,6 +11,7 @@ from yaml import safe_load
 
 # pylint: disable=import-error
 from .errors import SettingsError
+from .inject import build_injections
 from .structs import STRUCT_TYPES
 
 PROTOCOLS = ('tcp', 'udp')
@@ -123,6 +124,7 @@ def validate_settings(settings: Any) -> None:
         problems.append(f'Server.protocol `{protocol}` is not one of {known}.')
 
     _check_proxy(settings, server, problems)
+    _check_inject(settings, problems)
     game = _check_mapping(settings, 'Game', problems, required=True)
     if 'Game' in settings and not game.get('host') and not game.get('node'):
         problems.append('Game needs the `host` or the `node` settings.')
@@ -201,6 +203,31 @@ def _check_proxy(settings: dict, server: dict, problems: list[str]) -> None:
             problems.append(f'Proxy needs Server.{key}, the server it connects to.')
     if str(server.get('protocol') or 'tcp').lower() != 'tcp':
         problems.append('Proxy only works with Server.protocol `tcp`.')
+
+
+def _check_inject(settings: dict, problems: list[str]) -> None:
+    """
+    Check the `Inject` settings. The packets are sent through the proxy, so
+    they need the `Proxy` settings, and each packet must be possible to build.
+
+    :type settings: dict
+    :param settings: All the settings.
+
+    :type problems: list[str]
+    :param problems: The list where the problems are added.
+
+    :rtype: None
+    :return: Nothing.
+    """
+    if 'Inject' not in settings:
+        return
+
+    if 'Proxy' not in settings:
+        problems.append('Inject needs the Proxy settings, the packets are sent through it.')
+    try:
+        build_injections(settings)
+    except ValueError as error:
+        problems.extend(str(error).splitlines())
 
 
 def _check_display(display: dict, problems: list[str]) -> None:

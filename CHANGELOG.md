@@ -14,6 +14,13 @@ project uses [Semantic Versioning](https://semver.org/).
   settings check needs `Server.ip`, `Server.port` and the `tcp` protocol
   for it. The man page and the README show how to redirect the game to the
   proxy with iptables.
+- Inject: with an `Inject` section the proxy reads the keyboard (`evdev`,
+  every keyboard or `device`) and each key combination of `keys` sends a
+  packet to the server (`side: node`) or to the client (`side: host`). The
+  packet is `raw` hexadecimal bytes, or an action id `packet` with its
+  `values` packed with the action structs. It goes between two game packets,
+  so the real traffic is never split. Without permission to read the keys
+  the proxy keeps running. New dependency: `evdev`.
 
 ## [1.2.0] - 2026-11-28
 

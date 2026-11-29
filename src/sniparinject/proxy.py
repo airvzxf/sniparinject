@@ -10,7 +10,9 @@ from logging import getLogger
 
 # pylint: disable=import-error
 from .core.game import Game
+from .core.inject import Injection, build_injections
 from .core.settings import load_settings, parse_listen
+from .keyboard import KeyboardListener
 from .network_sniffer import NetworkSniffer
 
 READ_SIZE = 65536
@@ -21,7 +23,7 @@ class Direction:
     """
     One direction of a proxied connection: the bytes read from one side are
     written to the other side as they arrive, and parsed once they make
-    complete game packets.
+    complete game packets. Injected packets go between two game packets.
     """
 
     def __init__(self, settings_path: str, is_host: bool, writer: StreamWriter) -> None:
@@ -44,6 +46,7 @@ class Direction:
         self.is_host = is_host
         self.writer = writer
         self.buffer = b''
+        self.pending: list[bytes] = []
 
     async def pump(self, reader: StreamReader) -> None:
         """
@@ -59,12 +62,32 @@ class Direction:
         try:
             while data := await reader.read(READ_SIZE):
                 self.writer.write(data)
-                await self.writer.drain()
                 self.parse(data)
+                if self.pending and not self.buffer:
+                    self.writer.write(b''.join(self.pending))
+                    self.pending.clear()
+                await self.writer.drain()
         except ConnectionError:
             pass
         finally:
             self.writer.close()
+
+    def inject(self, data: bytes) -> None:
+        """
+        Send a packet to the writer. When the forwarded bytes end in the middle
+        of a game packet, the packet waits until that game packet is complete,
+        so the real traffic is never delayed or split.
+
+        :type data: bytes
+        :param data: The bytes of the packet.
+
+        :rtype: None
+        :return: Nothing.
+        """
+        if self.buffer:
+            self.pending.append(data)
+        else:
+            self.writer.write(data)
 
     def parse(self, data: bytes) -> None:
         """
@@ -106,12 +129,14 @@ class GameProxy:
         server = settings['Server']
         self.host_ip = str(server['ip'])
         self.host_port = NetworkSniffer.parse_port(server['port'])
+        self.directions: dict[str, Direction] = {}
         print()
         print('=== Proxy ===')
         print(f'Listen:    {self.listen_ip}:{self.listen_port}')
         print(f'Host IP:   {self.host_ip}')
         print(f'Host Port: {self.host_port}')
         print()
+        self.keyboard = self._create_keyboard(settings)
 
     def start(self) -> None:
         """
@@ -130,6 +155,14 @@ class GameProxy:
         :return: Nothing.
         """
         server = await asyncio.start_server(self.handle, self.listen_ip, self.listen_port)
+        if self.keyboard:
+            loop = asyncio.get_running_loop()
+
+            def on_inject(injection: Injection) -> None:
+                loop.call_soon_threadsafe(self.inject, injection)
+
+            self.keyboard.on_inject = on_inject
+            self.keyboard.start()
         async with server:
             await server.serve_forever()
 
@@ -158,4 +191,55 @@ class GameProxy:
 
         node = Direction(self.settings_path, False, server_writer)
         host = Direction(self.settings_path, True, client_writer)
-        await asyncio.gather(node.pump(client_reader), host.pump(server_reader))
+        self.directions.update(node=node, host=host)
+        try:
+            await asyncio.gather(node.pump(client_reader), host.pump(server_reader))
+        finally:
+            if self.directions.get('node') is node:
+                self.directions.clear()
+
+    def inject(self, injection: Injection) -> None:
+        """
+        Send the packet of an injection on the newest connection: a `node`
+        packet to the server, a `host` packet to the client.
+
+        :type injection: Injection
+        :param injection: The key combination and its packet.
+
+        :rtype: None
+        :return: Nothing.
+        """
+        direction = self.directions.get(injection.side)
+        if direction is None:
+            print(f'Inject: {injection.keys} -> no connection to send the packet.')
+            return
+
+        print(f'Inject: {injection}')
+        direction.inject(injection.data)
+
+    def _create_keyboard(self, settings: dict) -> KeyboardListener | None:
+        """
+        Prepare the keyboard of the `Inject` settings.
+
+        :type settings: dict
+        :param settings: The checked settings.
+
+        :rtype: KeyboardListener | None
+        :return: The keyboard, or None without `Inject` or without evdev.
+        """
+        injections = build_injections(settings)
+        if not injections:
+            return None
+        try:
+            # pylint: disable=import-outside-toplevel
+            from evdev import ecodes
+        except ImportError:
+            logger.error('Inject: the keys can not be read, install the evdev package.')
+            return None
+
+        device = settings['Inject'].get('device')
+        print('=== Inject ===')
+        for injection in injections:
+            print(injection)
+        print()
+        return KeyboardListener(injections, device, self.inject, ecodes.ecodes)

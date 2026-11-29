@@ -11,6 +11,14 @@ Server:
   port: \fInumber\fP
 Proxy:
   listen: \fIaddress\fP:\fIport\fP
+Inject:
+  device: \fIinput device\fP
+  keys:
+    \fIkey combination\fP:
+      side: node | host
+      raw: \fIhexadecimal bytes\fP
+      packet: \fIpacket id\fP
+      values: \fIlist\fP
 Display:
   include: \fIpatterns\fP
   exclude: \fIpatterns\fP
@@ -161,6 +169,91 @@ Remove the rule with the same command and
 .B \-D
 instead of
 .BR \-A .
+.SH INJECT
+With an
+.B Inject
+mapping, a key combination sends a packet through the proxy, so it needs
+the
+.B Proxy
+section.
+The keys are read from the Linux input devices, so they work while the
+game window has the focus, and the game still gets them: prefer keys the
+game does not use, for example
+.BR rightctrl+1 ,
+and avoid
+.BR ctrl+alt+F1 " to " F12 ,
+which change the virtual terminal.
+Reading the input devices needs root, or a user in the
+.B input
+group; without permission SniParInject prints why and the proxy keeps
+running without the keys.
+A packet is sent between two game packets: when the bytes that pass
+through end in the middle of a packet, it waits until that packet is
+complete, so the real traffic is never delayed or split.
+It goes on the newest connection.
+.TP
+.BI device: " input device"
+The device to read, for example
+.BR /dev/input/event3 .
+Without it, every keyboard is read.
+.TP
+.BI keys: " mapping"
+The key combinations and their packets.
+A combination is key names joined with
+.BR + ;
+the names are the Linux input keys without
+.BR KEY_ ,
+in any case, for example
+.BR rightctrl+1 " or " f5 ,
+and
+.BR ctrl ,
+.BR shift ,
+.BR alt " and " meta
+mean the key on either side.
+The packet is sent when the last key goes down while the others are held.
+.TP
+.BI side: " node | host"
+.B node
+sends the packet to the server as if the client sent it;
+.B host
+sends it to the client as if the server sent it.
+.TP
+.BI raw: " hexadecimal bytes"
+The whole packet, spaces are allowed, for example
+.BR "7d 00" .
+.TP
+.BI packet: " packet id"
+An action of
+.BR Game. \\fIside\\fP .actions;
+the packet is its id, two bytes in little-endian, then the
+.B values
+packed with its
+.BR structs .
+A variable length action also gets the total length after the id.
+Use
+.B raw
+or
+.BR packet ,
+not both.
+.TP
+.BI values: " list"
+One value for each struct of the action, in the same order: a number, a
+text for
+.BR char " and " chars ,
+or a list of numbers for a number struct with a
+.BR size .
+.PP
+.EX
+Inject:
+  keys:
+    rightctrl+1:
+      side: node
+      packet: 0x89
+      values: [0x0f, 7]
+    rightctrl+2:
+      side: node
+      raw: 7d 00
+.EE
 .SH DISPLAY
 The optional
 .B Display
@@ -430,7 +523,11 @@ is not a path,
 .B Proxy
 has a
 .B listen
-that is not an address and a port, or
+that is not an address and a port,
+.B Inject
+has no
+.B Proxy
+or a packet that can not be built, or
 .BR Server " has no " ip " or " port ,
 or a protocol other than
 .BR tcp ,
