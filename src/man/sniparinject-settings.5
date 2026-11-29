@@ -9,6 +9,8 @@ Server:
   protocol: tcp | udp
   ip: \fIaddress\fP
   port: \fInumber\fP
+Proxy:
+  listen: \fIaddress\fP:\fIport\fP
 Display:
   include: \fIpatterns\fP
   exclude: \fIpatterns\fP
@@ -113,6 +115,52 @@ the segments of each direction are joined in sequence order and the
 retransmitted bytes are skipped, so a game packet split across segments is
 parsed once it is complete.
 After a lost segment the stream starts again from the next one.
+.SH PROXY
+With a
+.B Proxy
+mapping, even an empty one, SniParInject does not sniff: it listens for
+the game client and forwards each connection to the
+.B Server
+address and port, which are then both required.
+It parses the packets that pass through, both ways, with the rules of
+the
+.B Game
+and
+.B Display
+sections, and it needs no root permissions to read them.
+It only works with
+.BR tcp ;
+the
+.B Network
+section is not used.
+.TP
+.BI listen: " address" : port
+Where the proxy listens.
+The default is
+.BR 127.0.0.1:15122 ;
+a port alone, or
+.BI : port\fR,\fP
+listens on
+.BR 127.0.0.1 .
+.PP
+The game must connect to the proxy instead of the server.
+When the game takes the server address from another server, for example
+after its login, redirect its connections to the proxy with
+.BR iptables (8).
+Only the connections of the user that plays are redirected, so the proxy,
+run as root with
+.BR sudo (8),
+still reaches the real server:
+.PP
+.EX
+sudo iptables \-t nat \-A OUTPUT \-p tcp \-d 52.174.196.146 \-\-dport 5122 \e
+     \-m owner \-\-uid\-owner \fIuser\fP \-j REDIRECT \-\-to\-ports 15122
+.EE
+.PP
+Remove the rule with the same command and
+.B \-D
+instead of
+.BR \-A .
 .SH DISPLAY
 The optional
 .B Display
@@ -379,6 +427,13 @@ a
 pattern is not valid text or not a valid regular expression,
 .B log_file
 is not a path,
+.B Proxy
+has a
+.B listen
+that is not an address and a port, or
+.BR Server " has no " ip " or " port ,
+or a protocol other than
+.BR tcp ,
 or
 .BR zero_fill ,
 .BR fill " or " fill_left
@@ -445,6 +500,7 @@ Network:
 .SH SEE ALSO
 .BR grep (1),
 .BR tshark (1),
+.BR iptables (8),
 .BR pcap (3PCAP),
 .UR https://docs.python.org/3/library/struct.html#format-characters
 the Python struct module

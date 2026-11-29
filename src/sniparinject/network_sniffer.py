@@ -14,7 +14,7 @@ from scapy.sendrecv import sniff
 
 # pylint: disable=import-error
 from .core.game import Game
-from .core.settings import Settings, validate_settings
+from .core.settings import load_settings
 from .core.tcp_stream import SEQUENCE_SIZE, TcpStream
 
 
@@ -36,11 +36,7 @@ class NetworkSniffer:
         """
         self.settings_path = settings_path
         self.streams: dict[tuple, TcpStream] = {}
-        print()
-        print('=== Settings ===')
-        settings = Settings(settings_path).get_dictionary()
-        print(settings)
-        validate_settings(settings)
+        settings = load_settings(settings_path)
 
         network = settings.get('Network') or {}
         self.interface = network.get('interface')
@@ -49,7 +45,7 @@ class NetworkSniffer:
         protocol = server.get('protocol') or 'tcp'
         self.protocol = str(protocol).lower()
         self.host_ip = server.get('ip') or None
-        self.host_port = self._parse_port(server.get('port'))
+        self.host_port = self.parse_port(server.get('port'))
         print()
         print('=== Network Sniffer ===')
         if self.offline:
@@ -94,7 +90,7 @@ class NetworkSniffer:
         )
 
     @staticmethod
-    def _parse_port(port: int | str | None) -> int | None:
+    def parse_port(port: int | str | None) -> int | None:
         """
         Convert the server port of the settings to a number.
 

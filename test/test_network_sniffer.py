@@ -17,7 +17,7 @@ from src.sniparinject.network_sniffer import NetworkSniffer
 @pytest.fixture(autouse=True)
 def mock_validate_settings():
     """The settings of these tests are partial, they are checked in test_settings."""
-    with patch('src.sniparinject.network_sniffer.validate_settings') as mock:
+    with patch('src.sniparinject.core.settings.validate_settings') as mock:
         yield mock
 
 
@@ -25,7 +25,7 @@ class TestNetworkSniffer:
     style_error = '\x1b[00;37;41m'
     style_end = '\x1b[0m'
 
-    @patch('src.sniparinject.network_sniffer.Settings.get_dictionary')
+    @patch('src.sniparinject.core.settings.Settings.get_dictionary')
     def test___init___validates_settings(self, mock_settings: MagicMock,
                                          mock_validate_settings: MagicMock):
         # Arrange
@@ -40,7 +40,7 @@ class TestNetworkSniffer:
         # Assert
         mock_validate_settings.assert_called_once_with(settings)
 
-    @patch('src.sniparinject.network_sniffer.Settings.get_dictionary')
+    @patch('src.sniparinject.core.settings.Settings.get_dictionary')
     def test___init__(self, mock_settings: MagicMock):
         # Arrange
         expected_settings_path = 'my-non-settings.yml'
@@ -61,7 +61,7 @@ class TestNetworkSniffer:
         assert network_sniffer.host_ip == expected_ip
         assert network_sniffer.host_port == int(expected_port)
 
-    @patch('src.sniparinject.network_sniffer.Settings.get_dictionary')
+    @patch('src.sniparinject.core.settings.Settings.get_dictionary')
     @patch('src.sniparinject.network_sniffer.sniff')
     def test_start(self, mock_sniff: MagicMock, mock_settings: MagicMock):
         # Arrange
@@ -91,7 +91,7 @@ class TestNetworkSniffer:
             prn=network_sniffer._sniff_data
         )
 
-    @patch('src.sniparinject.network_sniffer.Settings.get_dictionary')
+    @patch('src.sniparinject.core.settings.Settings.get_dictionary')
     @patch('src.sniparinject.network_sniffer.sniff')
     def test_start_only_protocol(self, mock_sniff: MagicMock, mock_settings: MagicMock):
         # Arrange
@@ -117,7 +117,7 @@ class TestNetworkSniffer:
             prn=network_sniffer._sniff_data
         )
 
-    @patch('src.sniparinject.network_sniffer.Settings.get_dictionary')
+    @patch('src.sniparinject.core.settings.Settings.get_dictionary')
     @patch('src.sniparinject.network_sniffer.sniff')
     def test_start_only_host_port(self, mock_sniff: MagicMock, mock_settings: MagicMock):
         # Arrange
@@ -145,7 +145,7 @@ class TestNetworkSniffer:
             prn=network_sniffer._sniff_data
         )
 
-    @patch('src.sniparinject.network_sniffer.Settings.get_dictionary')
+    @patch('src.sniparinject.core.settings.Settings.get_dictionary')
     @patch('src.sniparinject.network_sniffer.sniff')
     def test_start_only_host_ip(self, mock_sniff: MagicMock, mock_settings: MagicMock):
         # Arrange
@@ -173,7 +173,7 @@ class TestNetworkSniffer:
             prn=network_sniffer._sniff_data
         )
 
-    @patch('src.sniparinject.network_sniffer.Settings.get_dictionary')
+    @patch('src.sniparinject.core.settings.Settings.get_dictionary')
     @patch('src.sniparinject.network_sniffer.Game')
     def test__sniff_data_request_without_data(self, mock_game: MagicMock, mock_settings: MagicMock):
         # Arrange
@@ -189,7 +189,7 @@ class TestNetworkSniffer:
         # Assert
         mock_game.assert_not_called()
 
-    @patch('src.sniparinject.network_sniffer.Settings.get_dictionary')
+    @patch('src.sniparinject.core.settings.Settings.get_dictionary')
     @patch('src.sniparinject.network_sniffer.Game')
     def test__sniff_data_request_without_tcp(self, mock_game: MagicMock, mock_settings: MagicMock):
         # Arrange
@@ -205,7 +205,7 @@ class TestNetworkSniffer:
         # Assert
         mock_game.assert_not_called()
 
-    @patch('src.sniparinject.network_sniffer.Settings.get_dictionary')
+    @patch('src.sniparinject.core.settings.Settings.get_dictionary')
     @patch('src.sniparinject.network_sniffer.Game')
     def test__sniff_data_skip_packet_with_other_protocol(self, mock_game: MagicMock, mock_settings: MagicMock):
         # Arrange
@@ -221,7 +221,7 @@ class TestNetworkSniffer:
         # Assert
         mock_game.assert_not_called()
 
-    @patch('src.sniparinject.network_sniffer.Settings.get_dictionary')
+    @patch('src.sniparinject.core.settings.Settings.get_dictionary')
     @patch('src.sniparinject.network_sniffer.Game')
     def test__sniff_data_class_game(self, mock_game: MagicMock, mock_settings: MagicMock):
         # Arrange
@@ -243,7 +243,7 @@ class TestNetworkSniffer:
         mock_game.assert_called_once_with(
             expected_settings_path, expected_host, b'\x00\x01\x02')
 
-    @patch('src.sniparinject.network_sniffer.Settings.get_dictionary')
+    @patch('src.sniparinject.core.settings.Settings.get_dictionary')
     @patch('src.sniparinject.network_sniffer.Game')
     def test__sniff_data_host_true_when_only_has_port(self, mock_game: MagicMock, mock_settings: MagicMock):
         # Arrange
@@ -266,7 +266,7 @@ class TestNetworkSniffer:
         mock_game.assert_called_once_with(
             expected_settings_path, expected_host, b'\x00\x01\x02')
 
-    @patch('src.sniparinject.network_sniffer.Settings.get_dictionary')
+    @patch('src.sniparinject.core.settings.Settings.get_dictionary')
     @patch('src.sniparinject.network_sniffer.Game')
     def test__sniff_data_host_true_when_only_has_ip(self, mock_game: MagicMock, mock_settings: MagicMock):
         # Arrange
@@ -289,7 +289,7 @@ class TestNetworkSniffer:
         mock_game.assert_called_once_with(
             expected_settings_path, expected_host, b'\x00\x01\x02')
 
-    @patch('src.sniparinject.network_sniffer.Settings.get_dictionary')
+    @patch('src.sniparinject.core.settings.Settings.get_dictionary')
     @patch('src.sniparinject.network_sniffer.Game')
     def test__sniff_data_with_udp_protocol(self, mock_game: MagicMock, mock_settings: MagicMock):
         # Arrange
@@ -311,7 +311,7 @@ class TestNetworkSniffer:
         mock_game.assert_called_once_with(
             expected_settings_path, expected_host, expected_packet)
 
-    @patch('src.sniparinject.network_sniffer.Settings.get_dictionary')
+    @patch('src.sniparinject.core.settings.Settings.get_dictionary')
     @patch('src.sniparinject.network_sniffer.Game')
     def test__sniff_data_skip_packet_without_ip_layer(self, mock_game: MagicMock, mock_settings: MagicMock):
         # Arrange
@@ -328,7 +328,7 @@ class TestNetworkSniffer:
         # Assert
         mock_game.assert_not_called()
 
-    @patch('src.sniparinject.network_sniffer.Settings.get_dictionary')
+    @patch('src.sniparinject.core.settings.Settings.get_dictionary')
     @patch('src.sniparinject.network_sniffer.sniff')
     def test_start_offline(self, mock_sniff: MagicMock, mock_settings: MagicMock):
         # Arrange
@@ -350,7 +350,7 @@ class TestNetworkSniffer:
             prn=network_sniffer._sniff_data
         )
 
-    @patch('src.sniparinject.network_sniffer.Settings.get_dictionary')
+    @patch('src.sniparinject.core.settings.Settings.get_dictionary')
     def test___init___offline_absolute_path(self, mock_settings: MagicMock):
         # Arrange
         mock_settings.return_value = {
@@ -365,7 +365,7 @@ class TestNetworkSniffer:
         assert network_sniffer.offline == '/captures/game.pcapng'
         assert network_sniffer.interface is None
 
-    @patch('src.sniparinject.network_sniffer.Settings.get_dictionary')
+    @patch('src.sniparinject.core.settings.Settings.get_dictionary')
     @patch('src.sniparinject.network_sniffer.Game')
     def test__sniff_data_offline_server_packets(self, mock_game: MagicMock, mock_settings: MagicMock):
         # Arrange
@@ -391,7 +391,7 @@ class TestNetworkSniffer:
             call('settings.yml', False, b'\x02'),
         ]
 
-    @patch('src.sniparinject.network_sniffer.Settings.get_dictionary')
+    @patch('src.sniparinject.core.settings.Settings.get_dictionary')
     @patch('src.sniparinject.network_sniffer.Game')
     def test__sniff_data_offline_skip_other_packets(self, mock_game: MagicMock, mock_settings: MagicMock):
         # Arrange
@@ -411,7 +411,7 @@ class TestNetworkSniffer:
         mock_game.assert_not_called()
 
     @patch('src.sniparinject.network_sniffer.Game.start', autospec=True)
-    @patch('src.sniparinject.network_sniffer.Settings.get_dictionary')
+    @patch('src.sniparinject.core.settings.Settings.get_dictionary')
     def test__sniff_data_reassemble_tcp_segments(self, mock_settings: MagicMock, mock_start: MagicMock):
         # Arrange
         host_ip = '52.174.196.146'
@@ -447,7 +447,7 @@ class TestNetworkSniffer:
         ]
 
     @patch('src.sniparinject.network_sniffer.Game.start', autospec=True)
-    @patch('src.sniparinject.network_sniffer.Settings.get_dictionary')
+    @patch('src.sniparinject.core.settings.Settings.get_dictionary')
     def test__sniff_data_syn_starts_new_stream(self, mock_settings: MagicMock, mock_start: MagicMock):
         # Arrange
         host_ip = '52.174.196.146'
@@ -481,7 +481,7 @@ class TestNetworkSniffer:
         ]
 
     @patch('src.sniparinject.network_sniffer.Game.start', autospec=True)
-    @patch('src.sniparinject.network_sniffer.Settings.get_dictionary')
+    @patch('src.sniparinject.core.settings.Settings.get_dictionary')
     def test__sniff_data_retransmitted_syn_keeps_stream(self, mock_settings: MagicMock, mock_start: MagicMock):
         # Arrange
         host_ip = '52.174.196.146'
@@ -511,29 +511,29 @@ class TestNetworkSniffer:
         # Assert
         assert received == [b'\x01\x00\x01\x02\x03\x04']
 
-    def test__parse_port(self):
+    def test_parse_port(self):
         # Arrange
         # Act
         # Assert
-        assert NetworkSniffer._parse_port(5122) == 5122
-        assert NetworkSniffer._parse_port('5122') == 5122
-        assert NetworkSniffer._parse_port(None) is None
-        assert NetworkSniffer._parse_port('') is None
+        assert NetworkSniffer.parse_port(5122) == 5122
+        assert NetworkSniffer.parse_port('5122') == 5122
+        assert NetworkSniffer.parse_port(None) is None
+        assert NetworkSniffer.parse_port('') is None
 
-    def test__parse_port_not_a_number(self):
+    def test_parse_port_not_a_number(self):
         # Arrange
         # Act
         with pytest.raises(ValueError, match='is not a number'):
-            NetworkSniffer._parse_port('http')
+            NetworkSniffer.parse_port('http')
 
-    def test__parse_port_out_of_range(self):
+    def test_parse_port_out_of_range(self):
         # Arrange
         # Act
         with pytest.raises(ValueError, match='between 1 and 65535'):
-            NetworkSniffer._parse_port(65536)
+            NetworkSniffer.parse_port(65536)
 
     @patch('src.sniparinject.network_sniffer.Game.start', autospec=True)
-    @patch('src.sniparinject.network_sniffer.Settings.get_dictionary')
+    @patch('src.sniparinject.core.settings.Settings.get_dictionary')
     def test__sniff_data_fin_and_rst_close_stream(self, mock_settings: MagicMock, mock_start: MagicMock):
         # Arrange
         host_ip = '52.174.196.146'
@@ -569,7 +569,7 @@ class TestNetworkSniffer:
         assert not after_rst
 
     @patch('src.sniparinject.network_sniffer.Game.start', autospec=True)
-    @patch('src.sniparinject.network_sniffer.Settings.get_dictionary')
+    @patch('src.sniparinject.core.settings.Settings.get_dictionary')
     def test__sniff_data_fin_keeps_stream_with_gap(self, mock_settings: MagicMock, mock_start: MagicMock):
         # Arrange
         host_ip = '52.174.196.146'

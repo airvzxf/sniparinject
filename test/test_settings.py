@@ -12,7 +12,7 @@ from pytest import mark, raises
 from yaml import dump
 
 from src.sniparinject.core.errors import SettingsError
-from src.sniparinject.core.settings import Settings, validate_settings
+from src.sniparinject.core.settings import Settings, parse_listen, validate_settings
 
 
 class TestSettings:
@@ -122,6 +122,12 @@ class TestValidateSettings:
         settings['Display'] = {'include': ['HOST', r'^<-- '], 'exclude': 'Tick', 'log_file': 'out.log'}
         validate_settings(settings)
 
+    @mark.parametrize('proxy', [None, {}, {'listen': 15122}, {'listen': '0.0.0.0:5122'}])
+    def test_valid_proxy(self, proxy):
+        settings = valid_settings()
+        settings['Proxy'] = proxy
+        validate_settings(settings)
+
     def test_only_one_side_without_actions(self):
         # Act / Assert: no error
         validate_settings({'Server': {}, 'Game': {'host': {'display_message': False}}})
@@ -188,6 +194,14 @@ class TestValidateSettings:
          ' missing ), unterminated subpattern at position 0.'),
         (lambda s: s.update(Display={'log_file': True}),
          'Display.log_file `True` must be a path.'),
+        (lambda s: s.update(Proxy='15122'),
+         'Proxy must be a mapping.'),
+        (lambda s: s.update(Proxy={'listen': 'localhost'}),
+         'Proxy.listen `localhost` must be `address:port` with a port from 1 to 65535.'),
+        (lambda s: (s.update(Proxy=None), s['Server'].pop('port')),
+         'Proxy needs Server.port, the server it connects to.'),
+        (lambda s: (s.update(Proxy={}), s['Server'].update(protocol='UDP')),
+         'Proxy only works with Server.protocol `tcp`.'),
     ])
     def test_problem(self, change, problem):
         # Arrange
@@ -200,3 +214,21 @@ class TestValidateSettings:
 
         # Assert
         assert error.value.args[0] == f'The settings are not valid:\n  - {problem}'
+
+
+class TestParseListen:
+    @mark.parametrize('listen, expected', [
+        (None, ('127.0.0.1', 15122)),
+        (5122, ('127.0.0.1', 5122)),
+        ('5122', ('127.0.0.1', 5122)),
+        (':5122', ('127.0.0.1', 5122)),
+        ('0.0.0.0:80', ('0.0.0.0', 80)),
+        ('[::1]:80', ('::1', 80)),
+    ])
+    def test_valid(self, listen, expected):
+        assert parse_listen(listen) == expected
+
+    @mark.parametrize('listen', [True, 0, 65536, 'host', 'host:', 'host:port'])
+    def test_not_valid(self, listen):
+        with raises(ValueError):
+            parse_listen(listen)

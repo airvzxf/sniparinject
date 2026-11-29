@@ -77,14 +77,14 @@ class TestCli:
         assert cli.main([str(settings)]) == 1
         assert capsys.readouterr().err.startswith('sniparinject: ')
 
-    @patch('src.sniparinject.cli.NetworkSniffer')
+    @patch('src.sniparinject.cli.create_runner')
     def test_main_settings_error(self, mock_sniffer: MagicMock, capsys: pytest.CaptureFixture):
         mock_sniffer.side_effect = SettingsError('The settings are wrong.')
 
         assert cli.main(['settings.yml']) == 1
         assert capsys.readouterr().err == 'sniparinject: The settings are wrong.\n'
 
-    @patch('src.sniparinject.cli.NetworkSniffer')
+    @patch('src.sniparinject.cli.create_runner')
     def test_main_keyboard_interrupt(self, mock_sniffer: MagicMock):
         mock_sniffer.return_value.start.side_effect = KeyboardInterrupt
 
