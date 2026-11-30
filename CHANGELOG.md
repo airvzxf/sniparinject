@@ -6,13 +6,15 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-11-29
+
 ### Added
 
 - `type: repeat` for the last struct of a `variable_length` action, with
   `size: rest` and its own `structs`: they are one item of a list, and the
   items repeat until the end of the body. The output shows the number of
   items and each one after `#1`, `#2`... The settings check refuses it
-  without `size: rest` or its `structs`, and inside another `repeat`.
+  without `size: rest` or its `structs`, and inside another `repeat` (#60).
 
 ## [1.4.0] - 2026-11-29
 
@@ -128,7 +130,8 @@ project uses [Semantic Versioning](https://semver.org/).
 
 - First stable release.
 
-[Unreleased]: https://github.com/airvzxf/sniparinject/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/airvzxf/sniparinject/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/airvzxf/sniparinject/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/airvzxf/sniparinject/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/airvzxf/sniparinject/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/airvzxf/sniparinject/compare/v1.1.0...v1.2.0
