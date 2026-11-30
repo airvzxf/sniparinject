@@ -28,9 +28,9 @@ need Python. It is built on the latest Ubuntu, so it needs a glibc at least as
 new as that one.
 
 ```bash
-sha256sum --check sniparinject-1.3.0-linux-x86_64.sha256
-chmod +x sniparinject-1.3.0-linux-x86_64
-./sniparinject-1.3.0-linux-x86_64 --version
+sha256sum --check sniparinject-1.4.0-linux-x86_64.sha256
+chmod +x sniparinject-1.4.0-linux-x86_64
+./sniparinject-1.4.0-linux-x86_64 --version
 ```
 
 To build it from the source, run `./script/executable-build.bash`: it writes
