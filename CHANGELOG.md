@@ -6,12 +6,14 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-11-29
+
 ### Added
 
 - `size: rest` for the last `chars` struct of a `variable_length` action: it
   takes the bytes left in the body, so a text of any length can be printed
   with `output: type: text`. The settings check refuses it on another type,
-  without `variable_length` or before the last struct.
+  without `variable_length` or before the last struct (#58).
 
 ## [1.3.0] - 2026-11-29
 
@@ -118,7 +120,8 @@ project uses [Semantic Versioning](https://semver.org/).
 
 - First stable release.
 
-[Unreleased]: https://github.com/airvzxf/sniparinject/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/airvzxf/sniparinject/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/airvzxf/sniparinject/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/airvzxf/sniparinject/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/airvzxf/sniparinject/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/airvzxf/sniparinject/compare/v1.0.3...v1.1.0
