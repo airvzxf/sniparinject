@@ -15,7 +15,7 @@ from scapy.packet import Raw
 from .display import show
 from .errors import PARSE_ERRORS, GameError, SettingsError
 from .settings import Settings
-from .structs import STRUCT_TYPES
+from .structs import REST_SIZE, STRUCT_TYPES
 from .text_style import TextStyle
 from .utility import Utility
 
@@ -390,6 +390,9 @@ class Game:
         """
         Join all the structs and return useful information.
 
+        A struct with `size: rest` takes the bytes left after the structs before
+        it, so it reads the end of the body of a variable length packet.
+
         :type structs: list
         :param structs: List with the structs information.
 
@@ -409,6 +412,12 @@ class Game:
                         f'The struct type is missing. Struct -> {struct}.',
                         exception_location)
                 )
+
+            if struct.get('size') == REST_SIZE:
+                rest_size = max(len(self.raw_data_copy) - size, 0)
+                formatted_struct += f'{rest_size}s'
+                size += rest_size
+                continue
 
             struct_repeat_count = int(struct.get('size') or 0)
             struct_type, struct_size = self._get_struct(struct_type_setting, struct_repeat_count)

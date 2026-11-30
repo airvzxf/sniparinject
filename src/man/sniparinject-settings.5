@@ -378,6 +378,15 @@ it is the number of bytes: a
 of
 .B size: 24
 is one 24 bytes value.
+In a
+.B variable_length
+action, the last struct can be a
+.B chars
+of
+.BR "size: rest" :
+it takes every byte of the body that the structs before it leave, for
+example the text of a message, with
+.BR "output: type: text" .
 .TP
 .BI reference: " mapping"
 A mapping from values to text.

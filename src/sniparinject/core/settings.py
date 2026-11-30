@@ -12,7 +12,7 @@ from yaml import safe_load
 # pylint: disable=import-error
 from .errors import SettingsError
 from .inject import build_injections
-from .structs import STRUCT_TYPES
+from .structs import REST_SIZE, STRUCT_TYPES
 
 PROTOCOLS = ('tcp', 'udp')
 OUTPUT_SIZES = ('zero_fill', 'fill', 'fill_left')
@@ -337,6 +337,42 @@ def _check_action(name: str, packet_id: Any, action: Any, problems: list[str]) -
 
     for index, struct in enumerate(structs):
         _check_struct(f'{name}.structs[{index}]', struct, problems)
+        if isinstance(struct, dict) and struct.get('size') == REST_SIZE:
+            _check_rest_struct(f'{name}.structs[{index}]', struct, problems,
+                               bool(action.get('variable_length')),
+                               index == len(structs) - 1)
+
+
+def _check_rest_struct(name: str, struct: dict, problems: list[str],
+                       variable_length: bool, is_last: bool) -> None:
+    """
+    Check a struct with `size: rest`, which takes the bytes left in the body.
+
+    :type name: str
+    :param name: The location of the struct, for the messages.
+
+    :type struct: dict
+    :param struct: The properties of the struct.
+
+    :type problems: list[str]
+    :param problems: The list where the problems are added.
+
+    :type variable_length: bool
+    :param variable_length: Is the action a variable length packet?
+
+    :type is_last: bool
+    :param is_last: Is it the last struct of the action?
+
+    :rtype: None
+    :return: Nothing.
+    """
+    struct_type = struct.get('type')
+    if not isinstance(struct_type, str) or struct_type.lower() != 'chars':
+        problems.append(f'{name}.size `{REST_SIZE}` needs the type `chars`.')
+    if not variable_length:
+        problems.append(f'{name}.size `{REST_SIZE}` needs `variable_length: Yes` in the action.')
+    if not is_last:
+        problems.append(f'{name}.size `{REST_SIZE}` must be the last struct of the action.')
 
 
 def _check_struct(name: str, struct: Any, problems: list[str]) -> None:
@@ -364,7 +400,7 @@ def _check_struct(name: str, struct: Any, problems: list[str]) -> None:
         problems.append(f'{name}.type `{struct_type}` is not a known struct type.')
 
     size = struct.get('size')
-    if size is not None and not _is_count(size):
+    if size is not None and size != REST_SIZE and not _is_count(size):
         problems.append(f'{name}.size `{size}` must be a number of 0 or more.')
 
     output = struct.get('output')

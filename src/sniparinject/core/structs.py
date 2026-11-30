@@ -21,3 +21,7 @@ STRUCT_TYPES: dict[str, tuple[str, int]] = {
     'double': ('d', 8),
     'chars': ('s', 1),
 }
+
+# The `size` of a `chars` struct that takes the bytes left in the body of a
+# variable length packet.
+REST_SIZE = 'rest'

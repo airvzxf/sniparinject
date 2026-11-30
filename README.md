@@ -404,6 +404,24 @@ structs:
     size: 5
 ```
 
+In a `variable_length` action the last struct can be a `chars` with
+`size: rest`. It takes the bytes of the body that the structs before it
+leave, so a message of any length is printed as text:
+
+```yaml
+0xb4:
+  title: NPC message
+  variable_length: Yes
+  structs:
+    - name: NPC
+      type: unsigned int
+    - name: Text
+      type: chars
+      size: rest
+      output:
+        type: text
+```
+
 ---
 
 In this example it will take the raw data and split in two. The first is an
