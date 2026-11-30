@@ -25,3 +25,7 @@ STRUCT_TYPES: dict[str, tuple[str, int]] = {
 # The `size` of a `chars` struct that takes the bytes left in the body of a
 # variable length packet.
 REST_SIZE = 'rest'
+
+# The `type` of a struct that repeats its own `structs` until the end of the
+# body of a variable length packet, for example a list of items.
+REPEAT_TYPE = 'repeat'

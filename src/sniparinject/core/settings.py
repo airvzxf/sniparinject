@@ -12,7 +12,7 @@ from yaml import safe_load
 # pylint: disable=import-error
 from .errors import SettingsError
 from .inject import build_injections
-from .structs import REST_SIZE, STRUCT_TYPES
+from .structs import REPEAT_TYPE, REST_SIZE, STRUCT_TYPES
 
 PROTOCOLS = ('tcp', 'udp')
 OUTPUT_SIZES = ('zero_fill', 'fill', 'fill_left')
@@ -336,11 +336,62 @@ def _check_action(name: str, packet_id: Any, action: Any, problems: list[str]) -
         return
 
     for index, struct in enumerate(structs):
-        _check_struct(f'{name}.structs[{index}]', struct, problems)
-        if isinstance(struct, dict) and struct.get('size') == REST_SIZE:
-            _check_rest_struct(f'{name}.structs[{index}]', struct, problems,
+        location = f'{name}.structs[{index}]'
+        _check_struct(location, struct, problems, allow_repeat=True)
+        if not isinstance(struct, dict):
+            continue
+        if _is_repeat(struct):
+            _check_repeat_struct(location, struct, problems)
+        if struct.get('size') == REST_SIZE:
+            _check_rest_struct(location, struct, problems,
                                bool(action.get('variable_length')),
                                index == len(structs) - 1)
+
+
+def _is_repeat(struct: dict) -> bool:
+    """
+    Check if the struct has the type `repeat`.
+
+    :type struct: dict
+    :param struct: The properties of the struct.
+
+    :rtype: bool
+    :return: True when the struct type is `repeat`.
+    """
+    struct_type = struct.get('type')
+    return isinstance(struct_type, str) and struct_type.lower() == REPEAT_TYPE
+
+
+def _check_repeat_struct(name: str, struct: dict, problems: list[str]) -> None:
+    """
+    Check a struct with the type `repeat`, whose structs are one item of a list.
+
+    :type name: str
+    :param name: The location of the struct, for the messages.
+
+    :type struct: dict
+    :param struct: The properties of the struct.
+
+    :type problems: list[str]
+    :param problems: The list where the problems are added.
+
+    :rtype: None
+    :return: Nothing.
+    """
+    if struct.get('size') != REST_SIZE:
+        problems.append(f'{name}.type `{REPEAT_TYPE}` needs `size: {REST_SIZE}`.')
+
+    items = struct.get('structs')
+    if not isinstance(items, list) or not items:
+        problems.append(f'{name}.structs must be a list with one struct or more.')
+        return
+
+    for index, item in enumerate(items):
+        location = f'{name}.structs[{index}]'
+        _check_struct(location, item, problems, allow_repeat=False)
+        if isinstance(item, dict) and item.get('size') == REST_SIZE:
+            problems.append(f'{location}.size `{REST_SIZE}` can not be inside a'
+                            f' `{REPEAT_TYPE}` struct.')
 
 
 def _check_rest_struct(name: str, struct: dict, problems: list[str],
@@ -367,15 +418,15 @@ def _check_rest_struct(name: str, struct: dict, problems: list[str],
     :return: Nothing.
     """
     struct_type = struct.get('type')
-    if not isinstance(struct_type, str) or struct_type.lower() != 'chars':
-        problems.append(f'{name}.size `{REST_SIZE}` needs the type `chars`.')
+    if not isinstance(struct_type, str) or struct_type.lower() not in ('chars', REPEAT_TYPE):
+        problems.append(f'{name}.size `{REST_SIZE}` needs the type `chars` or `{REPEAT_TYPE}`.')
     if not variable_length:
         problems.append(f'{name}.size `{REST_SIZE}` needs `variable_length: Yes` in the action.')
     if not is_last:
         problems.append(f'{name}.size `{REST_SIZE}` must be the last struct of the action.')
 
 
-def _check_struct(name: str, struct: Any, problems: list[str]) -> None:
+def _check_struct(name: str, struct: Any, problems: list[str], allow_repeat: bool) -> None:
     """
     Check one struct of an action.
 
@@ -388,6 +439,9 @@ def _check_struct(name: str, struct: Any, problems: list[str]) -> None:
     :type problems: list[str]
     :param problems: The list where the problems are added.
 
+    :type allow_repeat: bool
+    :param allow_repeat: Can the struct have the type `repeat`?
+
     :rtype: None
     :return: Nothing.
     """
@@ -396,7 +450,10 @@ def _check_struct(name: str, struct: Any, problems: list[str]) -> None:
         return
 
     struct_type = struct.get('type')
-    if not isinstance(struct_type, str) or struct_type.lower() not in STRUCT_TYPES:
+    known_type = isinstance(struct_type, str) and (
+        struct_type.lower() in STRUCT_TYPES
+        or (allow_repeat and struct_type.lower() == REPEAT_TYPE))
+    if not known_type:
         problems.append(f'{name}.type `{struct_type}` is not a known struct type.')
 
     size = struct.get('size')

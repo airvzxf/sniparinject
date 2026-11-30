@@ -148,6 +148,20 @@ class TestValidateSettings:
             '  - Server is missing.\n'
             '  - Game is missing.')
 
+    def test_repeat_struct(self):
+        # Arrange
+        settings = valid_settings()
+        action = settings['Game']['node']['actions'][0x7e]
+        action['variable_length'] = True
+        action['structs'].append({
+            'name': 'Items', 'type': 'repeat', 'size': 'rest',
+            'structs': [{'name': 'Price', 'type': 'unsigned int'},
+                        {'name': 'Item id', 'type': 'unsigned short'}],
+        })
+
+        # Act / Assert
+        validate_settings(settings)
+
     def test_game_without_sides(self):
         with raises(SettingsError) as error:
             validate_settings({'Server': {}, 'Game': {'other': 1}})
@@ -181,11 +195,40 @@ class TestValidateSettings:
          'Game.node.actions.126.structs[1].size `True` must be a number of 0 or more.'),
         (lambda s: (s['Game']['node']['actions'][0x7e].update(variable_length=True),
                     s['Game']['node']['actions'][0x7e]['structs'][1].update(type='int', size='rest')),
-         'Game.node.actions.126.structs[1].size `rest` needs the type `chars`.'),
+         'Game.node.actions.126.structs[1].size `rest` needs the type `chars` or `repeat`.'),
         (lambda s: s['Game']['node']['actions'][0x7e]['structs'][1].update(size='rest'),
          'Game.node.actions.126.structs[1].size `rest` needs `variable_length: Yes` in the action.'),
         (lambda s: (s['Game']['node']['actions'][0x7e].update(variable_length=True),
                     s['Game']['node']['actions'][0x7e]['structs'][0].update(type='chars', size='rest')),
+         'Game.node.actions.126.structs[0].size `rest` must be the last struct of the action.'),
+        (lambda s: (s['Game']['node']['actions'][0x7e].update(variable_length=True),
+                    s['Game']['node']['actions'][0x7e]['structs'][1].update(
+                        type='repeat', structs=[{'type': 'int'}])),
+         'Game.node.actions.126.structs[1].type `repeat` needs `size: rest`.'),
+        (lambda s: (s['Game']['node']['actions'][0x7e].update(variable_length=True),
+                    s['Game']['node']['actions'][0x7e]['structs'][1].update(
+                        type='repeat', size='rest')),
+         'Game.node.actions.126.structs[1].structs must be a list with one struct or more.'),
+        (lambda s: (s['Game']['node']['actions'][0x7e].update(variable_length=True),
+                    s['Game']['node']['actions'][0x7e]['structs'][1].update(
+                        type='Repeat', size='rest', structs=[])),
+         'Game.node.actions.126.structs[1].structs must be a list with one struct or more.'),
+        (lambda s: (s['Game']['node']['actions'][0x7e].update(variable_length=True),
+                    s['Game']['node']['actions'][0x7e]['structs'][1].update(
+                        type='repeat', size='rest', structs=[{'type': 'repeat'}])),
+         'Game.node.actions.126.structs[1].structs[0].type `repeat` is not a known struct type.'),
+        (lambda s: (s['Game']['node']['actions'][0x7e].update(variable_length=True),
+                    s['Game']['node']['actions'][0x7e]['structs'][1].update(
+                        type='repeat', size='rest',
+                        structs=[{'type': 'chars', 'size': 'rest'}])),
+         'Game.node.actions.126.structs[1].structs[0].size `rest` can not be inside a'
+         ' `repeat` struct.'),
+        (lambda s: s['Game']['node']['actions'][0x7e]['structs'][1].update(
+            type='repeat', size='rest', structs=[{'type': 'int'}]),
+         'Game.node.actions.126.structs[1].size `rest` needs `variable_length: Yes` in the action.'),
+        (lambda s: (s['Game']['node']['actions'][0x7e].update(variable_length=True),
+                    s['Game']['node']['actions'][0x7e]['structs'][0].update(
+                        type='repeat', size='rest', structs=[{'type': 'int'}])),
          'Game.node.actions.126.structs[0].size `rest` must be the last struct of the action.'),
         (lambda s: s['Game']['node']['actions'][0x7e]['structs'][0].update(output='hex'),
          'Game.node.actions.126.structs[0].output must be a mapping.'),

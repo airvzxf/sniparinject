@@ -1403,6 +1403,67 @@ class TestGame:
         assert 'Data' not in message
         assert game.raw_data_copy == b'\x7e\x00'
 
+    def test__execute_action_variable_length_repeat(self):
+        # Arrange
+        items = b'\x0a\x00\x00\x00\xf5\x01' + b'\x14\x00\x00\x00\xf6\x01'
+        data = b'\x13\x00' + b'\x07' + items + b'\xff\xff' + b'\x7e\x00'
+        game = Game('', True, IP() / Raw(data))
+        action = {
+            'title': 'NPC buy list',
+            'variable_length': True,
+            'structs': [
+                {'name': 'Kind', 'type': 'unsigned char'},
+                {'name': 'Items', 'type': 'Repeat', 'size': 'rest', 'structs': [
+                    {'name': 'Price', 'type': 'unsigned int'},
+                    {'name': 'Item id', 'type': 'unsigned short'},
+                ]},
+            ],
+        }
+
+        # Act
+        message = game._execute_action(action)
+
+        # Assert
+        text = message.replace(self.style_bold_host, '').replace(
+            self.style_light_host, '').replace(self.style_normal_host, '').replace(
+            self.style_end, '')
+        assert ' Kind 7 | Items 2 | #1 Price 10 | Item id 501 |' in text
+        assert ' #2 Price 20 | Item id 502 | Data ffff |' in text
+        assert game.raw_data_copy == b'\x7e\x00'
+
+    def test__execute_action_variable_length_repeat_no_items(self):
+        # Arrange
+        data = b'\x04\x00' + b'\x7e\x00'
+        game = Game('', False, IP() / Raw(data))
+        action = {
+            'variable_length': True,
+            'structs': [
+                {'type': 'repeat', 'size': 'rest', 'structs': [{'type': 'unsigned int'}]},
+            ],
+        }
+
+        # Act
+        message = game._execute_action(action)
+
+        # Assert
+        assert '#1' not in message
+        assert ' 0' in message
+        assert game.raw_data_copy == b'\x7e\x00'
+
+    def test__execute_action_variable_length_repeat_without_structs(self):
+        # Arrange
+        data = b'\x06\x00' + b'\x01\x02'
+        game = Game('', True, IP() / Raw(data))
+        action = {
+            'variable_length': True,
+            'structs': [{'name': 'Items', 'type': 'repeat', 'size': 'rest'}],
+        }
+
+        # Act / Assert
+        with raises(GameError) as error:
+            game._execute_action(action)
+        assert 'The repeat struct needs its own structs.' in str(error.value)
+
     def test__execute_action_variable_length_rest_empty(self):
         # Arrange
         data = b'\x08\x00' + b'\x07\x00\x00\x00' + b'\x7e\x00'
