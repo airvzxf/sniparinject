@@ -367,7 +367,11 @@ A label printed before the value.
 .BI type: " struct type"
 Required.
 How to read the value; see
-.BR "STRUCT TYPES" .
+.BR "STRUCT TYPES" ,
+or
+.B repeat
+for a list of items; see
+.BR structs .
 .TP
 .BI size: " number"
 How many times the type repeats, 0 or more.
@@ -387,6 +391,44 @@ of
 it takes every byte of the body that the structs before it leave, for
 example the text of a message, with
 .BR "output: type: text" .
+.TP
+.BI structs: " list"
+Only in a struct of
+.BR "type: repeat" ,
+which must be the last struct of a
+.B variable_length
+action and have
+.BR "size: rest" .
+Its structs are one item of a list, and the items repeat until the body
+has fewer bytes than one item.
+The output prints the
+.B name
+and the number of items, then each item after
+.BR #1 ,
+.BR #2 ,
+and so on; the bytes left after the last item are printed as
+.BR Data .
+The structs of an item can not be a
+.B repeat
+or have
+.BR "size: rest" :
+.RS
+.PP
+.EX
+0xc6:
+  title: NPC buy list
+  variable_length: Yes
+  structs:
+    \- name: Items
+      type: repeat
+      size: rest
+      structs:
+        \- name: Price
+          type: unsigned int
+        \- name: Item id
+          type: unsigned short
+.EE
+.RE
 .TP
 .BI reference: " mapping"
 A mapping from values to text.

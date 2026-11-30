@@ -15,7 +15,7 @@ from scapy.packet import Raw
 from .display import show
 from .errors import PARSE_ERRORS, GameError, SettingsError
 from .settings import Settings
-from .structs import REST_SIZE, STRUCT_TYPES
+from .structs import REPEAT_TYPE, REST_SIZE, STRUCT_TYPES
 from .text_style import TextStyle
 from .utility import Utility
 
@@ -439,6 +439,11 @@ class Game:
         :rtype: str
         :return: Message of this action.
         """
+        repeat = None
+        if structs and self._is_repeat(structs[-1]):
+            repeat = structs[-1]
+            structs = structs[:-1]
+
         message = ''
         structs_format, structs_size = self._join_structs(structs, exception_location)
 
@@ -463,6 +468,60 @@ class Game:
 
             message += self.text_format(f' {variable}', TextStyle.LIGHT)
             message += self.text_format(' |')
+
+        if repeat is not None:
+            message += self._convert_repeat_to_format(repeat, exception_location)
+
+        return message
+
+    @staticmethod
+    def _is_repeat(struct: dict) -> bool:
+        """
+        Check if the struct repeats its own structs until the end of the body.
+
+        :type struct: dict
+        :param struct: The struct information.
+
+        :rtype: bool
+        :return: True when the struct type is `repeat`.
+        """
+        struct_type = struct.get('type')
+        return isinstance(struct_type, str) and struct_type.lower() == REPEAT_TYPE
+
+    def _convert_repeat_to_format(self, repeat: dict, exception_location: str) -> str:
+        """
+        Convert a `repeat` struct into message format.
+
+        The structs of the `repeat` struct are one item. The items are read
+        until the body has less bytes than one item, and those bytes stay in
+        the data, so the action shows them after the items.
+
+        :type repeat: dict
+        :param repeat: The struct with the type `repeat` and its own structs.
+
+        :type exception_location: dict
+        :param exception_location: The function where the exception occurred.
+
+        :rtype: str
+        :return: Message with the number of items and each item.
+        """
+        items = repeat.get('structs') or []
+        if not items:
+            self._raise_exception(
+                GameError(
+                    f'The repeat struct needs its own structs. Struct -> {repeat}.',
+                    exception_location)
+            )
+
+        _, item_size = self._join_structs(items, exception_location)
+        count = len(self.raw_data_copy) // item_size
+
+        message = self._get_struct_name_format(repeat)
+        message += self.text_format(f' {count}', TextStyle.LIGHT)
+        message += self.text_format(' |')
+        for number in range(1, count + 1):
+            message += self.text_format(f' #{number}', TextStyle.BOLD)
+            message += self._convert_structs_to_format(items, exception_location)
 
         return message
 

@@ -422,6 +422,29 @@ leave, so a message of any length is printed as text:
         type: text
 ```
 
+A list that fills the rest of the body, for example the items of a shop, is a
+last struct with `type: repeat` and `size: rest`. Its own `structs` are one
+item, and the items repeat until the body has fewer bytes than one item. The
+output prints the name and the number of items, then each item after `#1`,
+`#2`, and so on: `<-- NPC buy list | Length 16 | Items 2 | #1 Price 10 |
+Item id 501 | #2 Price 20 | Item id 502 |`. The bytes left after the last
+item are printed as `Data`.
+
+```yaml
+0xc6:
+  title: NPC buy list
+  variable_length: Yes
+  structs:
+    - name: Items
+      type: repeat
+      size: rest
+      structs:
+        - name: Price
+          type: unsigned int
+        - name: Item id
+          type: unsigned short
+```
+
 ---
 
 In this example it will take the raw data and split in two. The first is an

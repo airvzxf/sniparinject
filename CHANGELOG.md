@@ -6,6 +6,14 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `type: repeat` for the last struct of a `variable_length` action, with
+  `size: rest` and its own `structs`: they are one item of a list, and the
+  items repeat until the end of the body. The output shows the number of
+  items and each one after `#1`, `#2`... The settings check refuses it
+  without `size: rest` or its `structs`, and inside another `repeat`.
+
 ## [1.4.0] - 2026-11-29
 
 ### Added
