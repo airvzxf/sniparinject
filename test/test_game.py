@@ -1380,3 +1380,44 @@ class TestGame:
         # Assert
         assert (symbol, size) == ('d', 8)
         assert value == 1.5
+
+    def test__execute_action_variable_length_rest_as_text(self):
+        # Arrange
+        data = b'\x0c\x00' + b'\x07\x00\x00\x00' + b'Hi!\x00' + b'\x7e\x00'
+        game = Game('', True, IP() / Raw(data))
+        action = {
+            'title': 'NPC message',
+            'variable_length': True,
+            'structs': [
+                {'name': 'NPC', 'type': 'unsigned int'},
+                {'name': 'Text', 'type': 'chars', 'size': 'rest', 'output': {'type': 'text'}},
+            ],
+        }
+
+        # Act
+        message = game._execute_action(action)
+
+        # Assert
+        assert 'Text' in message
+        assert ' Hi!' in message
+        assert 'Data' not in message
+        assert game.raw_data_copy == b'\x7e\x00'
+
+    def test__execute_action_variable_length_rest_empty(self):
+        # Arrange
+        data = b'\x08\x00' + b'\x07\x00\x00\x00' + b'\x7e\x00'
+        game = Game('', True, IP() / Raw(data))
+        action = {
+            'variable_length': True,
+            'structs': [
+                {'type': 'unsigned int'},
+                {'name': 'Text', 'type': 'chars', 'size': 'rest', 'output': {'type': 'hex'}},
+            ],
+        }
+
+        # Act
+        message = game._execute_action(action)
+
+        # Assert
+        assert 'Text' in message
+        assert game.raw_data_copy == b'\x7e\x00'

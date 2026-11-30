@@ -6,6 +6,13 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `size: rest` for the last `chars` struct of a `variable_length` action: it
+  takes the bytes left in the body, so a text of any length can be printed
+  with `output: type: text`. The settings check refuses it on another type,
+  without `variable_length` or before the last struct.
+
 ## [1.3.0] - 2026-11-29
 
 ### Added
