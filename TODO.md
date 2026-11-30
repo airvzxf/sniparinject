@@ -8,11 +8,13 @@
 - [x] Documentation for the different options in settings.
     - [x] Types: [Python Structs][structs].
     - [x] Linux: Man page.
-- [ ] Add injection of packages.
-    - [ ] Run a thread which capture the keyboard events and do some
+- [x] Add injection of packages.
+    - [x] Run a thread which capture the keyboard events and do some
       injections.
-- [ ] Add screen filter. Keep internally the outputs and provide commands to
-  the user to search specific outputs.
+- [x] Add screen filter. Keep internally the outputs and provide commands to
+  the user to search specific outputs: `Display.include` and `exclude` choose
+  the printed lines, and
+  `Display.log_file` keeps them in a file to search.
 
 - [x] Versioning: stable [SemVer](https://semver.org/) from `1.0.0`. A
   breaking change in the settings keys or the command line needs a new
