@@ -24,3 +24,14 @@ updates:
     commit-message:
       prefix: "build"
     labels: ["dependencies"]
+
+  - package-ecosystem: "cargo"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      rust:
+        patterns: ["*"]
+    commit-message:
+      prefix: "build"
+    labels: ["dependencies"]

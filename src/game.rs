@@ -1,0 +1,636 @@
+//! Parse the game data with the actions of the settings.
+
+use crate::display::{Output, show};
+use crate::settings::Settings;
+use crate::structs::{REPEAT_TYPE, REST_SIZE, StructType};
+use crate::value::{EMPTY_MAP, Map, Value, hex, int_hex};
+
+const HEADER_SIZE: usize = 4;
+
+/// The style of a piece of a packet line.
+#[derive(Clone, Copy)]
+enum Style {
+    Title,
+    Normal,
+    Bold,
+    Light,
+}
+
+/// The game data or its settings can not be parsed. The text is the message.
+#[derive(Debug)]
+struct GameError(String);
+
+type Result<T> = std::result::Result<T, GameError>;
+
+fn error<T>(message: impl Into<String>) -> Result<T> {
+    Err(GameError(message.into()))
+}
+
+/// How to read one struct: its type, how many values, and its size.
+struct Format {
+    kind: StructType,
+    count: usize,
+    size: usize,
+}
+
+/// Parse the game data and show one line for each packet.
+///
+/// `is_host` tells that the host sent the data. The data can hold several
+/// packets. An error stops the parse and is written to the error output
+/// with the data.
+pub fn parse(settings: &Settings, is_host: bool, data: &[u8], output: &mut Output<'_>) {
+    let mut game = Game::new(settings, is_host, data);
+    if let Err(GameError(message)) = game.parse_packets(output) {
+        let request = game.request().to_uppercase();
+        let _ = writeln!(
+            output.stderr,
+            "{}\n{}\n{}\n",
+            error_format(&format!("Error {request}: {message}")),
+            error_format(&format!("Data: {}", hex(game.raw))),
+            error_format(&format!("Data Error: {}", hex(game.rest))),
+        );
+    }
+}
+
+/// Measure how many bytes at the start of the data are complete packets.
+///
+/// The size of each packet comes from its action: the id plus its structs,
+/// or the length after the id when it is a variable length packet. The
+/// bytes after the last complete packet wait for the next TCP segment. An
+/// unknown id, or settings that can not give a size, take all the data, so
+/// the parser shows it as before.
+#[must_use]
+pub fn complete_length(settings: &Settings, is_host: bool, data: &[u8]) -> usize {
+    let mut game = Game::new(settings, is_host, data);
+    let Ok(side) = game.side_settings() else {
+        return data.len();
+    };
+    let actions = truthy_map(side.get_str("actions"));
+
+    let mut offset = 0;
+    while data.len() - offset >= 2 {
+        let packet_id = u16::from_le_bytes([data[offset], data[offset + 1]]);
+        let Some(action) = actions.get(&Value::Int(packet_id.into())) else {
+            return data.len();
+        };
+        let Some(packet_size) = game.packet_size(truthy_map(Some(action)), offset) else {
+            return data.len();
+        };
+        if offset + packet_size > data.len() {
+            break;
+        }
+        offset += packet_size;
+    }
+
+    offset
+}
+
+/// A mapping of the settings, or an empty one when it is missing or false.
+fn truthy_map(value: Option<&Value>) -> &Map {
+    value.map_or(&EMPTY_MAP, Value::as_map)
+}
+
+/// The list of structs of an action or of a `repeat` struct.
+fn struct_list(value: Option<&Value>) -> &[Value] {
+    match value {
+        Some(Value::List(items)) => items,
+        _ => &[],
+    }
+}
+
+fn bytes_text(size: usize) -> String {
+    if size == 1 {
+        "1 byte".to_owned()
+    } else {
+        format!("{size} bytes")
+    }
+}
+
+fn error_format(text: &str) -> String {
+    format!("\x1b[00;37;41m{text}\x1b[0m")
+}
+
+fn is_repeat(field: &Value) -> bool {
+    matches!(field.get("type"), Some(Value::Str(name)) if name.to_lowercase() == REPEAT_TYPE)
+}
+
+fn is_rest(field: &Value) -> bool {
+    matches!(field.get("size"), Some(Value::Str(size)) if size == REST_SIZE)
+}
+
+/// Name a struct in an error message: its name, or its number.
+fn struct_label(field: &Value, number: usize) -> String {
+    match field.get("name").filter(|name| name.truthy()) {
+        Some(name) => format!("`{name}`"),
+        None => format!("number {number}"),
+    }
+}
+
+/// The number of a `size` setting, as Python's `int()` reads it.
+fn size_count(field: &Value, number: usize) -> Result<i128> {
+    let size = field.get("size").unwrap_or(&Value::None);
+    let count = match size {
+        _ if !size.truthy() => Some(0),
+        Value::Bool(_) => Some(1),
+        Value::Int(count) => Some(*count),
+        #[allow(clippy::cast_possible_truncation)]
+        Value::Float(count) if count.is_finite() => Some(count.trunc() as i128),
+        Value::Str(text) => text.trim().replace('_', "").parse().ok(),
+        _ => None,
+    };
+    match count {
+        Some(count) => Ok(count),
+        None => error(format!(
+            "The size `{size}` of the struct {} is not a number.",
+            struct_label(field, number)
+        )),
+    }
+}
+
+/// The struct type of a `type` setting, and how many values it reads.
+fn struct_format(type_name: &Value, count: i128) -> Result<Format> {
+    let kind = match type_name {
+        Value::Str(name) => StructType::from_name(name),
+        _ => None,
+    };
+    let Some(kind) = kind else {
+        return error(format!("The struct type `{type_name}` is not known."));
+    };
+
+    let count = usize::try_from(count).unwrap_or(0).max(1);
+    Ok(match kind {
+        StructType::Chars(_) => Format {
+            kind: StructType::Chars(count),
+            count: 1,
+            size: count,
+        },
+        _ => Format {
+            kind,
+            count,
+            size: kind.size().saturating_mul(count),
+        },
+    })
+}
+
+/// Add zeros to the left until the text has the given width, after the
+/// sign, as Python's `str.zfill()`.
+fn zfill(text: &str, width: i128) -> String {
+    let length = text.chars().count();
+    let Ok(width) = usize::try_from(width) else {
+        return text.to_owned();
+    };
+    if length >= width {
+        return text.to_owned();
+    }
+
+    let zeros = "0".repeat(width - length);
+    match text.chars().next() {
+        Some(sign @ ('+' | '-')) => format!("{sign}{zeros}{}", &text[1..]),
+        _ => format!("{zeros}{text}"),
+    }
+}
+
+/// Add zeros to the left until the text has the given width. For a
+/// hexadecimal value the zeros go after the `0x` prefix.
+fn zero_fill(value: &Value, width: i128) -> Value {
+    let text = value.py_str();
+    let (sign, digits) = match text.strip_prefix('-') {
+        Some(rest) => ("-", rest),
+        None => ("", text.as_str()),
+    };
+    Value::Str(match digits.strip_prefix("0x") {
+        Some(rest) => format!(
+            "{sign}0x{}",
+            zfill(rest, width - i128::from(!sign.is_empty()) - 2)
+        ),
+        None => zfill(&text, width),
+    })
+}
+
+/// The whole number of an `output` option, or 0.
+fn output_number(output: &Map, key: &str) -> i128 {
+    match output.get_str(key) {
+        Some(Value::Int(number)) => *number,
+        Some(Value::Bool(flag)) => i128::from(*flag),
+        _ => 0,
+    }
+}
+
+/// Pad the text with spaces to the given width, on the right or the left.
+fn pad(value: &Value, width: i128, left: bool) -> Value {
+    let text = value.py_str();
+    let length = text.chars().count();
+    let width = usize::try_from(width).unwrap_or(0);
+    if length >= width {
+        return Value::Str(text);
+    }
+    let spaces = " ".repeat(width - length);
+    Value::Str(if left {
+        format!("{spaces}{text}")
+    } else {
+        format!("{text}{spaces}")
+    })
+}
+
+/// Apply the `type` option of `output`: `hex` or `text`.
+fn output_type(output: &Map, value: Value) -> Result<Value> {
+    let Some(Value::Str(name)) = output.get_str("type") else {
+        return Ok(value);
+    };
+    match (name.to_lowercase().as_str(), &value) {
+        ("hex", Value::Bytes(bytes)) => Ok(Value::Str(hex(bytes))),
+        ("hex", Value::Int(number)) => Ok(Value::Str(int_hex(*number))),
+        ("hex", Value::Bool(flag)) => Ok(Value::Str(int_hex(i128::from(*flag)))),
+        ("hex", _) => error(format!(
+            "The output type `hex` needs a whole number, not `{value}`."
+        )),
+        ("text", Value::Bytes(bytes)) => {
+            let end = bytes
+                .iter()
+                .position(|&byte| byte == 0)
+                .unwrap_or(bytes.len());
+            Ok(Value::Str(
+                String::from_utf8_lossy(&bytes[..end]).into_owned(),
+            ))
+        }
+        _ => Ok(value),
+    }
+}
+
+/// Read the values of one struct from its bytes.
+fn unpack(format: &Format, data: &[u8]) -> Vec<Value> {
+    if let StructType::Chars(size) = format.kind {
+        return vec![Value::Bytes(data[..size].to_vec())];
+    }
+
+    data.chunks_exact(format.kind.size())
+        .take(format.count)
+        .map(|bytes| format.kind.read(bytes))
+        .collect()
+}
+
+struct Game<'a> {
+    settings: &'a Settings,
+    is_host: bool,
+    raw: &'a [u8],
+    rest: &'a [u8],
+    display_message: bool,
+}
+
+impl<'a> Game<'a> {
+    fn new(settings: &'a Settings, is_host: bool, data: &'a [u8]) -> Self {
+        Self {
+            settings,
+            is_host,
+            raw: data,
+            rest: data,
+            display_message: true,
+        }
+    }
+
+    fn request(&self) -> &'static str {
+        if self.is_host { "host" } else { "node" }
+    }
+
+    fn text_format(&self, text: &str, style: Style) -> String {
+        let code = match style {
+            Style::Title => "00;93;",
+            Style::Normal => "00;30;",
+            Style::Bold => "00;37;",
+            Style::Light => "00;96;",
+        };
+        let background = if self.is_host { "44" } else { "100" };
+        format!("\x1b[{code}{background}m{text}\x1b[0m")
+    }
+
+    fn separator(&self) -> String {
+        self.text_format(" |", Style::Normal)
+    }
+
+    /// The settings of the side that sent the data, `host` or `node`.
+    fn side_settings(&mut self) -> Result<&'a Map> {
+        let game = match self.settings.section("Game") {
+            Some(Value::Map(game)) if !game.is_empty() => game,
+            _ => return error("The Game settings are missing."),
+        };
+        let side = truthy_map(game.get_str(self.request()));
+        self.display_message = side
+            .get_str("display_message")
+            .is_none_or(|value| match value {
+                Value::None => true,
+                other => other.truthy(),
+            });
+
+        Ok(side)
+    }
+
+    fn need_data(&self, what: &str, size: usize) -> Result<()> {
+        if self.rest.len() < size {
+            return error(format!(
+                "{what} {}, but the data has {}.",
+                bytes_text(size),
+                bytes_text(self.rest.len())
+            ));
+        }
+        Ok(())
+    }
+
+    fn take(&mut self, size: usize) -> &'a [u8] {
+        let (data, rest) = self.rest.split_at(size.min(self.rest.len()));
+        self.rest = rest;
+        data
+    }
+
+    fn parse_packets(&mut self, output: &mut Output<'_>) -> Result<()> {
+        loop {
+            let side = self.side_settings()?;
+            self.need_data("The packet id needs", 2)?;
+            let id_bytes = self.take(2);
+            let packet_id = u16::from_le_bytes([id_bytes[0], id_bytes[1]]);
+            let actions = truthy_map(side.get_str("actions"));
+
+            let Some(action) = actions.get(&Value::Int(packet_id.into())) else {
+                if self.display_message {
+                    let message = format!(
+                        "{} | ID {} | {}\n     |-> {}",
+                        self.request().to_uppercase(),
+                        int_hex(packet_id.into()),
+                        hex(self.rest),
+                        hex(self.raw)
+                    );
+                    show(self.settings, &message, output);
+                }
+                return Ok(());
+            };
+
+            let action = truthy_map(Some(action));
+            let message = self.execute_action(action)?;
+            let action_display = action
+                .get_str("display_message")
+                .filter(|value| !matches!(value, Value::None));
+            let shown = match action_display {
+                None => self.display_message,
+                Some(value) => value.truthy(),
+            };
+            if shown {
+                show(self.settings, &message, output);
+            }
+
+            if self.rest.is_empty() {
+                return Ok(());
+            }
+        }
+    }
+
+    fn execute_action(&mut self, action: &'a Map) -> Result<String> {
+        if action.is_empty() {
+            return error("The action is empty.");
+        }
+
+        let title = action
+            .get_str("title")
+            .filter(|title| title.truthy())
+            .map(Value::py_str);
+        let direction = if self.is_host { "<--" } else { "-->" };
+        let mut message = self.text_format(
+            &format!("{direction} {}", title.unwrap_or_default()),
+            Style::Title,
+        );
+        message += &self.separator();
+
+        let mut next_packets = None;
+        if action.get_str("variable_length").is_some_and(Value::truthy) {
+            next_packets = Some(self.split_variable_length(&mut message)?);
+        }
+
+        let structs = struct_list(action.get_str("structs"));
+        if !structs.is_empty() {
+            message += &self.convert_structs(structs)?;
+        }
+
+        if let Some(next_packets) = next_packets {
+            if !self.rest.is_empty() {
+                message += &self.text_format(" Data", Style::Bold);
+                message += &self.text_format(&format!(" {}", hex(self.rest)), Style::Light);
+                message += &self.separator();
+            }
+            self.rest = next_packets;
+        }
+
+        Ok(message)
+    }
+
+    /// Read the length of a variable length packet and keep only its body.
+    /// The returned bytes are the next packets.
+    fn split_variable_length(&mut self, message: &mut String) -> Result<&'a [u8]> {
+        if self.rest.len() < 2 {
+            return error("The variable length packet has no length.");
+        }
+
+        let length_bytes = self.take(2);
+        let length = usize::from(u16::from_le_bytes([length_bytes[0], length_bytes[1]]));
+        let body_size = length
+            .checked_sub(HEADER_SIZE)
+            .filter(|size| *size <= self.rest.len());
+        let Some(body_size) = body_size else {
+            return error(format!(
+                "The packet length ({length}) does not match the data ({} bytes).",
+                self.rest.len() + HEADER_SIZE
+            ));
+        };
+
+        let (body, next_packets) = self.rest.split_at(body_size);
+        self.rest = body;
+        *message += &self.text_format(" Length", Style::Bold);
+        *message += &self.text_format(&format!(" {length}"), Style::Light);
+        *message += &self.separator();
+
+        Ok(next_packets)
+    }
+
+    /// The format of each struct. A struct with `size: rest` takes the bytes
+    /// left after the structs before it.
+    fn struct_formats(&self, structs: &[Value]) -> Result<Vec<Format>> {
+        let mut formats = Vec::with_capacity(structs.len());
+        let mut size = 0_usize;
+        for (index, field) in structs.iter().enumerate() {
+            let number = index + 1;
+            let Some(type_name) = field.get("type").filter(|name| name.truthy()) else {
+                return error(format!(
+                    "The struct {} has no type.",
+                    struct_label(field, number)
+                ));
+            };
+
+            let format = if is_rest(field) {
+                let rest_size = self.rest.len().saturating_sub(size);
+                Format {
+                    kind: StructType::Chars(rest_size),
+                    count: 1,
+                    size: rest_size,
+                }
+            } else {
+                struct_format(type_name, size_count(field, number)?)?
+            };
+            size = size.saturating_add(format.size);
+            formats.push(format);
+        }
+
+        Ok(formats)
+    }
+
+    fn packet_size(&self, action: &Map, offset: usize) -> Option<usize> {
+        if action.get_str("variable_length").is_some_and(Value::truthy) {
+            if self.raw.len() - offset < HEADER_SIZE {
+                return Some(HEADER_SIZE);
+            }
+            let size = usize::from(u16::from_le_bytes([
+                self.raw[offset + 2],
+                self.raw[offset + 3],
+            ]));
+            return (size >= HEADER_SIZE).then_some(size);
+        }
+
+        let formats = self
+            .struct_formats(struct_list(action.get_str("structs")))
+            .ok()?;
+        Some(
+            formats
+                .iter()
+                .fold(2_usize, |total, format| total.saturating_add(format.size)),
+        )
+    }
+
+    fn struct_name(&self, field: &Value) -> String {
+        match field.get("name").filter(|name| name.truthy()) {
+            Some(name) => self.text_format(&format!(" {name}"), Style::Bold),
+            None => String::new(),
+        }
+    }
+
+    /// Show the values of the structs. The last struct can be a `repeat`
+    /// struct, whose structs are read until the end of the body.
+    fn convert_structs(&mut self, structs: &'a [Value]) -> Result<String> {
+        let (structs, repeat) = match structs.split_last() {
+            Some((last, others)) if is_repeat(last) => (others, Some(last)),
+            _ => (structs, None),
+        };
+
+        let formats = self.struct_formats(structs)?;
+        let structs_size = formats
+            .iter()
+            .fold(0_usize, |total, format| total.saturating_add(format.size));
+        self.need_data("The structs need", structs_size)?;
+        let data = self.take(structs_size);
+
+        let mut message = String::new();
+        let mut offset = 0;
+        for (field, format) in structs.iter().zip(&formats) {
+            let values = unpack(format, &data[offset..]);
+            offset += format.size;
+            message += &self.struct_name(field);
+            let texts = values
+                .into_iter()
+                .map(|value| self.format_value(field, value).map(|value| value.py_str()))
+                .collect::<Result<Vec<_>>>()?;
+            message += &self.text_format(&format!(" {}", texts.join(", ")), Style::Light);
+            message += &self.separator();
+        }
+
+        if let Some(repeat) = repeat {
+            message += &self.convert_repeat(repeat, structs.len() + 1)?;
+        }
+
+        Ok(message)
+    }
+
+    fn convert_repeat(&mut self, repeat: &'a Value, number: usize) -> Result<String> {
+        let label = struct_label(repeat, number);
+        let items = struct_list(repeat.get("structs"));
+        if items.is_empty() {
+            return error(format!("The repeat struct {label} has no structs."));
+        }
+
+        let item_size = self
+            .struct_formats(items)?
+            .iter()
+            .fold(0_usize, |total, format| total.saturating_add(format.size));
+        if item_size < 1 {
+            return error(format!(
+                "The structs of the repeat struct {label} have no size."
+            ));
+        }
+        let count = self.rest.len() / item_size;
+
+        let mut message = self.struct_name(repeat);
+        message += &self.text_format(&format!(" {count}"), Style::Light);
+        message += &self.separator();
+        for item in 1..=count {
+            message += &self.text_format(&format!(" #{item}"), Style::Bold);
+            message += &self.convert_structs(items)?;
+        }
+
+        Ok(message)
+    }
+
+    /// Apply the `reference` and the `output` options of the struct to a value.
+    #[allow(clippy::unused_self)]
+    fn format_value(&self, field: &Value, value: Value) -> Result<Value> {
+        let mut output = field
+            .get("output")
+            .filter(|output| output.truthy())
+            .map(Value::as_map);
+        let reference = field
+            .get("reference")
+            .filter(|reference| reference.truthy());
+        let mut value = value;
+        if let Some(found) = reference.and_then(|reference| reference.as_map().get(&value)) {
+            value = found.clone();
+            output = None;
+        }
+
+        let Some(output) = output else {
+            return Ok(value);
+        };
+        value = output_type(output, value)?;
+        let width = output_number(output, "zero_fill");
+        if width > 0 {
+            value = zero_fill(&value, width);
+        }
+        if output.get_str("auto_zero_fill").is_some_and(Value::truthy) {
+            let type_name = field.get("type").filter(|name| name.truthy()).cloned();
+            let format = struct_format(&type_name.unwrap_or(Value::Str(String::new())), 1)?;
+            let width = i128::try_from(format.size * 2 + 2).unwrap_or(i128::MAX);
+            value = zero_fill(&value, width);
+        }
+        let width = output_number(output, "fill");
+        if width > 0 {
+            value = pad(&value, width, false);
+        }
+        let width = output_number(output, "fill_left");
+        if width > 0 {
+            value = pad(&value, width, true);
+        }
+
+        Ok(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zeros_go_after_the_sign_and_the_prefix() {
+        assert_eq!(zero_fill(&Value::Int(-5), 4).py_str(), "-005");
+        assert_eq!(zero_fill(&Value::Str("0x1f".into()), 6).py_str(), "0x001f");
+        assert_eq!(zero_fill(&Value::Str("-0x1f".into()), 6).py_str(), "-0x01f");
+        assert_eq!(zero_fill(&Value::Str("abc".into()), 2).py_str(), "abc");
+    }
+
+    #[test]
+    fn padding_counts_characters() {
+        assert_eq!(pad(&Value::Str("é".into()), 3, false).py_str(), "é  ");
+        assert_eq!(pad(&Value::Int(7), 3, true).py_str(), "  7");
+    }
+}
