@@ -1,0 +1,13 @@
+# A side with display_message off, and an action that turns it back on.
+Server:
+  ip: 10.0.0.1
+  port: 5122
+Game:
+  node:
+    display_message: No
+    actions:
+      0x0001:
+        title: Hidden by the side
+      0x0002:
+        title: Shown by the action
+        display_message: Yes

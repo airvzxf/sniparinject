@@ -1,0 +1,100 @@
+# Every parser feature, for the hand written cases of the reference corpus.
+Server:
+  ip: 10.0.0.1
+  port: 5122
+Game:
+  host:
+    actions:
+      0x0001:
+        title: All types
+        structs:
+          - {name: Char, type: char}
+          - {name: Signed char, type: signed char}
+          - {name: Unsigned char, type: unsigned char}
+          - {name: Bool, type: bool}
+          - {name: Short, type: short}
+          - {name: Unsigned short, type: unsigned short}
+          - {name: Int, type: int}
+          - {name: Unsigned int, type: unsigned int}
+          - {name: Long, type: long}
+          - {name: Unsigned long, type: unsigned long}
+          - {name: Half, type: half precision}
+          - {name: Float, type: float}
+          - {name: Double, type: double}
+          - {name: Chars, type: chars, size: 4}
+      0x0002:
+        title: Outputs
+        structs:
+          - {name: Hex, type: unsigned int, output: {type: hex}}
+          - {name: Hex auto, type: unsigned short, output: {type: hex, auto_zero_fill: Yes}}
+          - {name: Zero fill, type: int, output: {zero_fill: 8}}
+          - {name: Hex negative, type: short, output: {type: HEX, zero_fill: 8}}
+          - {name: Text, type: chars, size: 6, output: {type: text}}
+          - {name: Chars hex, type: chars, size: 4, output: {type: hex}}
+          - {name: Fill, type: unsigned char, output: {fill: 5}}
+          - {name: Fill left, type: unsigned char, output: {fill_left: 5}}
+          - name: Reference
+            type: unsigned char
+            reference:
+              1: One
+              2: Two
+            output: {type: hex}
+          - {name: Auto, type: int, output: {auto_zero_fill: Yes}}
+          - {type: unsigned char}
+      0x0003:
+        title: Rest
+        variable_length: Yes
+        structs:
+          - {name: ID, type: unsigned int}
+          - {name: Message, type: chars, size: rest, output: {type: text}}
+      0x0004:
+        title: Repeat
+        variable_length: Yes
+        structs:
+          - {name: Count, type: unsigned short}
+          - name: Items
+            type: repeat
+            structs:
+              - {name: Item, type: unsigned short}
+              - {name: Amount, type: unsigned char}
+      0x0005:
+        title: Variable
+        variable_length: Yes
+      0x0006:
+        title: Title only
+      0x0007:
+        title: Hidden
+        display_message: No
+      0x0008:
+      0x0009:
+        title: Bad type
+        structs:
+          - {name: X, type: nonsense}
+      0x000a:
+        title: Repeat without structs
+        variable_length: Yes
+        structs:
+          - {name: Items, type: repeat}
+      0x000b:
+        title: Missing type
+        structs:
+          - {name: X}
+      0x000c:
+        title: YAML 1.1
+        variable_length: on
+        structs:
+          - {name: ID, type: Unsigned Int}
+      0x000d:
+        title: Array
+        structs:
+          - {name: Pair, type: unsigned short, size: 2}
+      0x000e:
+        title: Shown
+        display_message: Yes
+  node:
+    actions:
+      0x0001:
+        title: Node
+        structs:
+          - {name: ID, type: unsigned int, output: {type: hex}}
+          - {name: Name, type: chars, size: 4, output: {type: text}}

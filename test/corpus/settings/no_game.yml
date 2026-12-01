@@ -1,0 +1,4 @@
+# Settings without the Game section.
+Server:
+  ip: 10.0.0.1
+  port: 5122

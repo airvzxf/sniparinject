@@ -1,0 +1,1236 @@
+%YAML 1.1
+---
+Network:
+  interface: wlan0
+
+Server:
+  ip: 52.174.196.146
+  port: 5122
+
+Game:
+  node:
+    display_message: Yes
+    references:
+      player_actions: &node_player_actions
+        0x2: 'Sit down'
+        0x3: 'Stand up'
+        0x7: 'Attack'
+      shop_options: &node_shop_options
+        0x0: 'Buy'
+        0x1: 'Sell'
+    actions:
+      0x72:
+        title: Map server login
+        structs:
+          - name: Account ID
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Character ID
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Session
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Client tick
+            type: unsigned int
+          - name: Sex
+            type: unsigned char
+      0x7d:
+        title: Scenario change
+      0x7e:
+        title: Client tick
+        structs:
+          - name: Tick
+            type: unsigned int
+      0x85:
+        title: Player move to
+        display_message: Yes
+        structs:
+          - type: chars
+            size: 3
+            output:
+              type: hex
+      0x89:
+        title: Player action
+        structs:
+          - name: Target
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: ID
+            type: unsigned char
+            reference: *node_player_actions
+            output:
+              type: hex
+              auto_zero_fill: Yes
+      0x8c:
+        title: Chat message
+        variable_length: Yes
+        structs:
+          - name: Text
+            type: chars
+            size: rest
+            output:
+              type: text
+      0x90:
+        title: NPC dialog open
+        structs:
+          - name: ID
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Sub-dialog
+            type: chars
+            size: 1
+            output:
+              type: hex
+      0x94:
+        title: Character visible
+        structs:
+          - name: ID
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+      0x96:
+        title: Whisper
+        variable_length: Yes
+        structs:
+          - name: To
+            type: chars
+            size: 24
+            output:
+              type: text
+      0x9b:
+        title: Player Smash with object
+        structs:
+          - type: chars
+            size: 3
+            output:
+              type: hex
+      0x9f:
+        title: Player pick up an item
+        structs:
+          - name: ID
+            type: unsigned char
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - type: chars
+            size: 3
+            output:
+              type: hex
+      0xa7:
+        title: Use an item
+        structs:
+          - name: Index
+            type: unsigned short
+          - name: Item ID
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+      0xa9:
+        title: Equip an item
+        structs:
+          - name: Index
+            type: unsigned short
+          - type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+      0xb2:
+        title: Restart
+        structs:
+          - name: Action
+            type: unsigned char
+            reference:
+              0x0: 'Respawn'
+              0x1: 'Switch character'
+      0xb8:
+        title: NPC Dialog conversation
+        structs:
+          - name: ID
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Sub-dialog
+            type: chars
+            size: 1
+            output:
+              type: hex
+      0xb9:
+        title: NPC Dialog next
+        structs:
+          - name: ID
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+      0xbf:
+        title: Communicate with the server [0xbf]
+        structs:
+          - type: chars
+            size: 1
+            output:
+              type: hex
+      0xc5:
+        title: Shop store
+        structs:
+          - name: Target
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: ID
+            type: unsigned char
+            reference: *node_shop_options
+            output:
+              type: hex
+              auto_zero_fill: Yes
+      0xc8:
+        title: Shop buy item
+        structs:
+          - type: chars
+            size: 2
+            output:
+              type: hex
+          - name: Quantity
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: ID
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+      0xc9:
+        title: Shop sell item
+        structs:
+          - type: chars
+            size: 2
+            output:
+              type: hex
+          - name: ID
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Quantity
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+      0xe4:
+        title: Trade request
+        structs:
+          - name: Player
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+      0x118:
+        title: NPC was killed
+      0x146:
+        title: NPC Dialog close
+        structs:
+          - name: ID
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+      0x210:
+        title: Communicate with the server [0x210]
+  host:
+    display_message: Yes
+    references:
+      npc_monster: &host_npc_monster
+        0x459: 'Pollett'
+        0x3fc: 'Fluffy'
+        0x445: 'White Smile'
+        0x447: 'White Bell'
+      stat_types: &host_stat_types
+        0x0: 'Speed'
+        0x1: 'Base exp'
+        0x2: 'Job exp'
+        0x3: 'Karma'
+        0x4: 'Manner'
+        0x5: 'HP'
+        0x6: 'Max HP'
+        0x7: 'MP'
+        0x8: 'Max MP'
+        0x9: 'Status points'
+        0xb: 'Base level'
+        0xc: 'Skill points'
+        0xd: 'STR'
+        0xe: 'AGI'
+        0xf: 'VIT'
+        0x10: 'INT'
+        0x11: 'DEX'
+        0x12: 'LUK'
+        0x13: 'Class'
+        0x14: 'Money'
+        0x15: 'Sex'
+        0x16: 'Next base exp'
+        0x17: 'Next job exp'
+        0x18: 'Weight'
+        0x19: 'Max weight'
+        0x20: 'STR raise cost'
+        0x21: 'AGI raise cost'
+        0x22: 'VIT raise cost'
+        0x23: 'INT raise cost'
+        0x24: 'DEX raise cost'
+        0x25: 'LUK raise cost'
+        0x29: 'ATK'
+        0x2a: 'ATK mod'
+        0x2b: 'MATK'
+        0x2c: 'MATK mod'
+        0x2d: 'DEF'
+        0x2e: 'DEF mod'
+        0x2f: 'MDEF'
+        0x30: 'MDEF mod'
+        0x31: 'Hit'
+        0x32: 'Flee'
+        0x33: 'Flee mod'
+        0x34: 'Critical'
+        0x35: 'Attack delay'
+        0x37: 'Job level'
+        0x1f4: 'GM level'
+    actions:
+      0x73:
+        title: Map login accepted
+        structs:
+          - name: Server tick
+            type: unsigned int
+          - name: Position
+            type: chars
+            size: 3
+            output:
+              type: hex
+          - type: chars
+            size: 2
+            output:
+              type: hex
+      0x78:
+        title: NPC Info
+        structs:
+          - name: ID
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - type: chars
+            size: 1
+            output:
+              type: hex
+          - type: chars
+            size: 1
+            output:
+              type: hex
+          - type: chars
+            size: 6
+            output:
+              type: hex
+          - name: Type
+            type: unsigned short
+            reference: *host_npc_monster
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - type: chars
+            size: 16
+            output:
+              type: hex
+          - name: HP
+            type: unsigned short
+          - type: chars
+            size: 2
+            output:
+              type: hex
+          - name: Max HP
+            type: unsigned short
+          - type: chars
+            size: 6
+            output:
+              type: hex
+          - name: XY,XY
+            type: chars
+            size: 5
+            output:
+              type: hex
+          - type: chars
+            size: 5
+            output:
+              type: hex
+      0x7b:
+        title: NPC Move
+        structs:
+          - name: ID
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - type: chars
+            size: 1
+            output:
+              type: hex
+          - type: chars
+            size: 1
+            output:
+              type: hex
+          - type: chars
+            size: 6
+            output:
+              type: hex
+          - name: Type
+            type: unsigned short
+            reference: *host_npc_monster
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - type: chars
+            size: 6
+            output:
+              type: hex
+          - type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - type: chars
+            size: 10
+            output:
+              type: hex
+          - name: HP
+            type: unsigned short
+          - type: chars
+            size: 2
+            output:
+              type: hex
+          - name: Max HP
+            type: unsigned short
+          - type: chars
+            size: 6
+            output:
+              type: hex
+          - name: XY,XY
+            type: chars
+            size: 7
+            output:
+              type: hex
+          - type: chars
+            size: 5
+            output:
+              type: hex
+      0x80:
+        title: NPC Monster Check
+        structs:
+          - name: ID
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - type: chars
+            size: 1
+            output:
+              type: hex
+      0x87:
+        title: Player move to
+        structs:
+          - name: ID
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: XY,XY
+            type: chars
+            size: 6
+            output:
+              type: hex
+      0x88:
+        title: Being stops
+        structs:
+          - name: ID
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: X
+            type: unsigned short
+          - name: Y
+            type: unsigned short
+      0x8a:
+        title: Melee attack
+        structs:
+          - name: Attacker
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Target
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - type: chars
+            size: 2
+            output:
+              type: hex
+          - type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - type: chars
+            size: 2
+            output:
+              type: hex
+          - name: Damage
+            type: unsigned short
+            output:
+              fill: 3
+          - type: chars
+            size: 1
+            output:
+              type: hex
+          - type: chars
+            size: 4
+            output:
+              type: hex
+      0x91:
+        title: Player warp
+        structs:
+          - name: Map
+            type: chars
+            size: 16
+            output:
+              type: text
+          - name: X
+            type: unsigned short
+          - name: Y
+            type: unsigned short
+      0x95:
+        title: Being name
+        structs:
+          - name: ID
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Name
+            type: chars
+            size: 24
+            output:
+              type: text
+      0x9e:
+        title: Item dropped
+        structs:
+          - name: Object
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Item ID
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Identified
+            type: unsigned char
+          - name: X
+            type: unsigned short
+          - name: Y
+            type: unsigned short
+          - name: Sub X
+            type: signed char
+          - name: Sub Y
+            type: signed char
+          - name: Amount
+            type: unsigned short
+      0xa0:
+        title: Inventory add
+        structs:
+          - name: Index
+            type: unsigned short
+          - name: Amount
+            type: unsigned short
+          - name: Item ID
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Identified
+            type: unsigned char
+          - name: Attribute
+            type: unsigned char
+          - name: Refine
+            type: unsigned char
+          - name: Cards
+            type: chars
+            size: 8
+            output:
+              type: hex
+          - name: Equip type
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Item type
+            type: unsigned char
+          - name: Status
+            type: unsigned char
+            reference:
+              0x0: 'Ok'
+      0xa1:
+        title: Item removed from the floor
+        structs:
+          - name: Object
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+      0xaa:
+        title: Equip result
+        structs:
+          - name: Index
+            type: unsigned short
+          - name: Equip type
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Flag
+            type: unsigned char
+            reference:
+              0x0: 'Failed'
+      0xb0:
+        title: Stat update 1
+        structs:
+          - name: Type
+            type: unsigned short
+            reference: *host_stat_types
+          - name: Value
+            type: int
+      0xb1:
+        title: Stat update 2
+        structs:
+          - name: Type
+            type: unsigned short
+            reference: *host_stat_types
+          - name: Value
+            type: int
+      0xb4:
+        title: NPC message
+        variable_length: Yes
+        structs:
+          - name: NPC
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Text
+            type: chars
+            size: rest
+            output:
+              type: text
+      0xb5:
+        title: NPC next
+        structs:
+          - name: NPC
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+      0xb6:
+        title: NPC close
+        structs:
+          - name: NPC
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+      0xb7:
+        title: NPC choice
+        variable_length: Yes
+        structs:
+          - name: NPC
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Options
+            type: chars
+            size: rest
+            output:
+              type: text
+      0xc0:
+        title: Communicate with the node [0xc0]
+        structs:
+          - name: ID
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - type: chars
+            size: 1
+            output:
+              type: hex
+      0xc4:
+        title: NPC buy or sell
+        structs:
+          - name: NPC
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+      0xc6:
+        title: NPC buy list
+        variable_length: Yes
+        structs:
+          - name: Items
+            type: repeat
+            size: rest
+            structs:
+              - name: Price
+                type: unsigned int
+              - name: DC price
+                type: unsigned int
+              - name: Item type
+                type: unsigned char
+              - name: Item ID
+                type: unsigned short
+                output:
+                  type: hex
+                  auto_zero_fill: Yes
+      0xca:
+        title: NPC buy response
+        structs:
+          - name: Response
+            type: unsigned char
+            reference:
+              0x0: 'Ok'
+      0x119:
+        title: Status change
+        structs:
+          - name: ID
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Option 1
+            type: short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Option 2
+            type: short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Option
+            type: short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - type: unsigned char
+            output:
+              type: hex
+              auto_zero_fill: Yes
+      0x195:
+        title: Guild and party info
+        structs:
+          - name: ID
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Party
+            type: chars
+            size: 24
+            output:
+              type: text
+          - name: Guild
+            type: chars
+            size: 24
+            output:
+              type: text
+          - name: Guild position
+            type: chars
+            size: 24
+            output:
+              type: text
+          - type: chars
+            size: 24
+            output:
+              type: text
+      0x19a:
+        title: PvP set
+        structs:
+          - name: ID
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Rank
+            type: int
+          - name: Team
+            type: int
+      0x1c8:
+        title: Inventory use
+        structs:
+          - name: Index
+            type: unsigned short
+          - name: Item ID
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: ID
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Amount left
+            type: unsigned short
+          - name: Type
+            type: unsigned char
+      0x1d7:
+        title: Being change looks
+        structs:
+          - name: ID
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Type
+            type: unsigned char
+          - name: ID 1
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: ID 2
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+      0x1d8:
+        title: Player update 1
+        structs:
+          - name: ID
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Speed
+            type: unsigned short
+          - name: Option 1
+            type: short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Option 2
+            type: short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Option
+            type: short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Job
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Hair style
+            type: unsigned char
+          - name: Look
+            type: unsigned char
+          - name: Weapon
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Shield
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Head bottom
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Head top
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Head middle
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Hair color
+            type: unsigned char
+          - type: unsigned char
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Guild
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Emblem
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Manner
+            type: short
+          - name: Option 3
+            type: short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Karma
+            type: unsigned char
+          - name: Gender
+            type: unsigned char
+          - name: X,Y,Dir
+            type: chars
+            size: 3
+            output:
+              type: hex
+          - name: GM status
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Action
+            type: unsigned char
+            reference:
+              0x0: 'Stand'
+              0x1: 'Dead'
+              0x2: 'Sit'
+          - name: Level
+            type: unsigned char
+          - type: unsigned char
+            output:
+              type: hex
+              auto_zero_fill: Yes
+      0x1d9:
+        title: Player update 2
+        structs:
+          - name: ID
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Speed
+            type: unsigned short
+          - name: Option 1
+            type: short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Option 2
+            type: short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Option
+            type: short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Job
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Hair style
+            type: unsigned char
+          - name: Look
+            type: unsigned char
+          - name: Weapon
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Shield
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Head bottom
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Head top
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Head middle
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Hair color
+            type: unsigned char
+          - type: unsigned char
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Guild
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Emblem
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Manner
+            type: short
+          - name: Option 3
+            type: short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Karma
+            type: unsigned char
+          - name: Gender
+            type: unsigned char
+          - name: X,Y,Dir
+            type: chars
+            size: 3
+            output:
+              type: hex
+          - name: GM status
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Action
+            type: unsigned char
+            reference:
+              0x0: 'Stand'
+              0x1: 'Dead'
+              0x2: 'Sit'
+          - name: Level
+            type: unsigned char
+      0x1da:
+        title: Player move
+        structs:
+          - name: ID
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Speed
+            type: unsigned short
+          - name: Option 1
+            type: short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Option 2
+            type: short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Option
+            type: short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Job
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Hair style
+            type: unsigned char
+          - name: Look
+            type: unsigned char
+          - name: Weapon
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Shield
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Head bottom
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Tick
+            type: unsigned int
+          - name: Head top
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Head middle
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Hair color
+            type: unsigned char
+          - type: unsigned char
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Guild
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Emblem
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Manner
+            type: short
+          - name: Option 3
+            type: short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Karma
+            type: unsigned char
+          - name: Gender
+            type: unsigned char
+          - name: XY,XY
+            type: chars
+            size: 5
+            output:
+              type: hex
+          - name: GM status
+            type: unsigned short
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - type: unsigned char
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Level
+            type: unsigned char
+          - type: unsigned char
+            output:
+              type: hex
+              auto_zero_fill: Yes
+      0x211:
+        title: Online players
+        variable_length: Yes
+      0x212:
+        title: NPC command
+        structs:
+          - name: NPC
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Command
+            type: unsigned short
+            reference:
+              0x0: 'Request language'
+              0x1: 'Camera to NPC'
+              0x2: 'Camera to actor or position'
+              0x3: 'Return camera'
+              0x4: 'Move camera'
+              0x5: 'Close dialog'
+              0x6: 'Show avatar'
+              0x7: 'Avatar direction'
+              0x8: 'Avatar action'
+              0x9: 'Clear dialog'
+              0xa: 'Send item id'
+              0xb: 'Send item index'
+              0xc: 'Send complex items'
+          - name: ID
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: X
+            type: short
+          - name: Y
+            type: short
+      0x228:
+        title: NPC dialog title
+        variable_length: Yes
+        structs:
+          - name: NPC
+            type: unsigned int
+            output:
+              type: hex
+              auto_zero_fill: Yes
+          - name: Title length
+            type: unsigned short
+          - name: Title
+            type: chars
+            size: rest
+            output:
+              type: text
+      0x8000:
+        title: Map login header
+        variable_length: Yes
+
+Proxy:
+  listen: 127.0.0.1:15122
+
+Inject:
+  keys:
+    rightctrl+1:
+      side: node
+      packet: 0x89
+      values: [0, 2]
+    rightctrl+2:
+      side: node
+      packet: 0x89
+      values: [0, 3]
+
+Display:
+  log_file: packets.log

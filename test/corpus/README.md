@@ -1,0 +1,44 @@
+# Reference corpus of the parser output
+
+The exact output of the Python parser for 691 inputs. A new implementation of
+the parser must give the same output, character by character, for every case.
+
+| File | Content |
+|------|---------|
+| `settings/*.yml` | The settings of the cases. `manaplus.yml` is a fixed copy of the ManaPlus game settings. |
+| `hand.yml` | Hand written cases for every feature and error of the parser. |
+| `cases.jsonl` | Every input, one JSON object per line. |
+| `expected.jsonl` | The output of every case, one JSON object per line, in the same order. |
+
+A case in `cases.jsonl`:
+
+```json
+{"id": "hand-rest", "source": "hand", "settings": "features.yml", "host": true, "hex": "03000d000100000068656c6c6f"}
+```
+
+- `settings`: a file in `settings/`.
+- `host`: `true` when the host sent the data, `false` for the node.
+- `hex`: the TCP payload. It can hold several packets, or end in an incomplete one.
+- `source`: `hand` (from `hand.yml`), `synthetic` (generated for every action of
+  the settings), `pcap` (the test capture) or `log:<name>` (the raw data of the
+  unknown packets of a live session log).
+
+Its result in `expected.jsonl`:
+
+- `stdout`: what the parser prints, with the ANSI colors.
+- `stderr`: the error messages, each one followed by a new line.
+- `log`: the lines of `Display.log_file` without their time stamp.
+- `complete_length`: how many bytes at the start of the data are complete packets.
+
+The text is JSON escaped, so the colors read as `\u001b[00;93;44m`.
+
+## Update the corpus
+
+```bash
+script/corpus.py cases [--log NAME=PATH ...]   # write cases.jsonl
+script/corpus.py expected                      # write expected.jsonl
+```
+
+`--log` reads a `Display.log_file` log and replaces the cases of that name. The
+cases of other logs stay. `test/test_corpus.py` fails when `expected.jsonl`
+does not match the output of the parser.
