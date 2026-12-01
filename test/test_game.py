@@ -4,7 +4,7 @@
 Unit Test.
 """
 from struct import unpack
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 from pytest import raises
 from scapy.layers.inet import IP
@@ -175,97 +175,70 @@ class TestGame:
 
         # Assert
         mock_logger.error.assert_called_once_with(
-            '%s\n%s\n%s\n%s\n',
+            '%s\n%s\n%s\n',
             f'{self.style_error}Error NODE: {expected_error_message}{self.style_end}',
-            f'{self.style_error}Location: Class Game{self.style_end}',
             f'{self.style_error}Data: {self.style_end}',
             f'{self.style_error}Data Error: {self.style_end}',
         )
-
-    @patch('src.sniparinject.core.game.logger')
-    @patch('src.sniparinject.core.game.Game._parse_packets')
-    def test__start_catch_exception_with_location(self, mock_parse_packets: MagicMock, mock_logger: MagicMock):
-        # Arrange
-        expected_error_message = 'zBoom!'
-        expected_location = ' -> house() -> bedroom() -> bed()'
-        mock_parse_packets.side_effect = LookupError(expected_error_message, expected_location)
-
-        # Act
-        game = Game('', '', IP() / Raw())
-        game.start()
-
-        # Assert
-        mock_logger.error.assert_called_once_with(
-            '%s\n%s\n%s\n%s\n',
-            f'{self.style_error}Error NODE: {expected_error_message}{self.style_end}',
-            f'{self.style_error}Location: Class Game{expected_location}{self.style_end}',
-            f'{self.style_error}Data: {self.style_end}',
-            f'{self.style_error}Data Error: {self.style_end}',
-        )
-
-    def test__extract_exception(self):
-        # Arrange
-        expected_message = 'KeyholeBoom!'
-        exception = ImportError(expected_message)
-
-        # Act
-        message, location = Game._extract_exception(exception)
-
-        # Assert
-        assert message == expected_message
-        assert location == ''
-
-    def test__extract_exception_with_location(self):
-        # Arrange
-        expected_message = 'AbraKaBoom!'
-        expected_location = 'ing'
-        exception = BrokenPipeError(expected_message, expected_location)
-
-        # Act
-        message, location = Game._extract_exception(exception)
-
-        # Assert
-        assert message == expected_message
-        assert location == expected_location
-
-    def test__raise_exception(self):
-        # Arrange
-        expected_message = 'AbcBoom!'
-        expected_location = ' with my friends'
-        expected_extra_location = 'Play on the table'
-        exception = FileNotFoundError(expected_message, expected_location)
-
-        with raises(GameError) as error:
-            # Act
-            game = Game('', '', IP() / Raw())
-            game._raise_exception(exception, expected_extra_location)
-
-        # Assert
-        assert error.type == GameError
-        assert error.value.__cause__ is exception
-        assert error.value.args == (expected_message, expected_extra_location + expected_location)
 
     @patch('src.sniparinject.core.game.logger')
     def test__print_error(self, mock_logger: MagicMock):
         # Arrange
         expected_message = 'S.o.S'
-        expected_location = 'Phone cabin'
         data = b'\x01\x02\x03'
         expected_data = data.hex()
         packet = IP() / Raw(data)
 
         # Act
         game = Game('', '', packet)
-        game._print_error(expected_message, expected_location)
+        game._print_error(expected_message)
 
         # Assert
         mock_logger.error.assert_called_once_with(
-            '%s\n%s\n%s\n%s\n',
+            '%s\n%s\n%s\n',
             f'{self.style_error}Error NODE: {expected_message}{self.style_end}',
-            f'{self.style_error}Location: {expected_location}{self.style_end}',
             f'{self.style_error}Data: {expected_data}{self.style_end}',
             f'{self.style_error}Data Error: {expected_data}{self.style_end}',
         )
+
+    def test__bytes_text_singular(self):
+        assert Game._bytes_text(1) == '1 byte'
+
+    def test__bytes_text_plural(self):
+        assert Game._bytes_text(0) == '0 bytes'
+        assert Game._bytes_text(2) == '2 bytes'
+
+    def test__need_data(self):
+        # Arrange
+        game = Game('', '', IP() / Raw(b'\x01\x02'))
+
+        # Act
+        game._need_data('The thing needs', 2)
+
+        # Assert
+        assert True
+
+    def test__need_data_exception_singular(self):
+        # Arrange
+        game = Game('', '', IP() / Raw(b'\x01'))
+
+        # Act
+        with raises(GameError) as error:
+            game._need_data('The thing needs', 3)
+
+        # Assert
+        assert error.value.args == ('The thing needs 3 bytes, but the data has 1 byte.',)
+
+    def test__need_data_exception_plural(self):
+        # Arrange
+        game = Game('', '', IP() / Raw())
+
+        # Act
+        with raises(GameError) as error:
+            game._need_data('The thing needs', 1)
+
+        # Assert
+        assert error.value.args == ('The thing needs 1 byte, but the data has 0 bytes.',)
 
     @patch('src.sniparinject.core.game.Game._display_message')
     @patch('src.sniparinject.core.game.Game._execute_action')
@@ -312,20 +285,16 @@ class TestGame:
     @patch('src.sniparinject.core.game.Game._get_settings')
     def test__parse_packets_exception_settings(self, mock__get_settings: MagicMock):
         # Arrange
-        expected_error_message = 'HelloBoom!'
-        expected_error_location = ' -> _parse_packets()'
-        expected_exception = FileNotFoundError(expected_error_message)
+        expected_exception = SettingsError('HelloBoom!')
         mock__get_settings.side_effect = expected_exception
-        packet = IP() / Raw()
 
         # Act
-        game = Game('', '', packet)
-        with raises(RuntimeError) as error:
+        game = Game('', '', IP() / Raw())
+        with raises(SettingsError) as error:
             game._parse_packets()
 
         # Assert
-        assert error.type == GameError
-        assert error.value.args == (expected_error_message, expected_error_location)
+        assert error.value is expected_exception
 
     @patch('src.sniparinject.core.game.Game._execute_action')
     @patch('src.sniparinject.core.game.Game._get_settings')
@@ -333,22 +302,30 @@ class TestGame:
                                                      mock__get_settings: MagicMock,
                                                      mock__execute_action: MagicMock):
         # Arrange
-        expected_error_message = 'BlaBlaBoom!'
-        expected_error_location = ' -> _parse_packets()'
-        expected_exception = InterruptedError(expected_error_message)
+        expected_exception = GameError('BlaBlaBoom!')
         mock__execute_action.side_effect = expected_exception
-        data = b'\x0a\x00'
-        packet = IP() / Raw(data)
         mock__get_settings.return_value = {'actions': {10: ''}}
 
         # Act
-        game = Game('', '', packet)
-        with raises(RuntimeError) as error:
+        game = Game('', '', IP() / Raw(b'\x0a\x00'))
+        with raises(GameError) as error:
             game._parse_packets()
 
         # Assert
-        assert error.type == GameError
-        assert error.value.args == (expected_error_message, expected_error_location)
+        assert error.value is expected_exception
+
+    @patch('src.sniparinject.core.game.Game._get_settings')
+    def test__parse_packets_exception_packet_id_too_short(self, mock__get_settings: MagicMock):
+        # Arrange
+        mock__get_settings.return_value = {'actions': {10: {'title': 'Ten'}}}
+
+        # Act
+        game = Game('', '', IP() / Raw(b'\x0a'))
+        with raises(GameError) as error:
+            game._parse_packets()
+
+        # Assert
+        assert error.value.args == ('The packet id needs 2 bytes, but the data has 1 byte.',)
 
     @patch('builtins.print')
     @patch('src.sniparinject.core.game.Game._get_settings')
@@ -500,7 +477,6 @@ class TestGame:
     def test__get_settings_exception_settings(self, mock_settings):
         # Arrange
         expected_error_message = 'The Game settings are missing.'
-        expected_error_location = ' -> Settings(...).get(\'Game\')'
         mock_settings.return_value = {'No Game Key'}
 
         # Act
@@ -510,13 +486,12 @@ class TestGame:
 
         # Assert
         assert error.type == SettingsError
-        assert error.value.args == (expected_error_message, expected_error_location)
+        assert error.value.args == (expected_error_message,)
 
     @patch('src.sniparinject.core.game.Settings.get_dictionary')
     def test__get_settings_exception_settings_empty(self, mock_settings):
         # Arrange
         expected_error_message = 'The Game settings are missing.'
-        expected_error_location = ' -> Settings(...).get(\'Game\')'
         mock_settings.return_value = {'Game': {}}
 
         # Act
@@ -526,7 +501,7 @@ class TestGame:
 
         # Assert
         assert error.type == SettingsError
-        assert error.value.args == (expected_error_message, expected_error_location)
+        assert error.value.args == (expected_error_message,)
 
     @patch('src.sniparinject.core.game.Game._convert_structs_to_format')
     @patch('src.sniparinject.core.game.Game._validate_structs')
@@ -539,7 +514,6 @@ class TestGame:
                              mock__convert_structs_to_format: MagicMock):
         # Arrange
         expected_action = {37: 'Mini action'}
-        expected_location = ' -> _execute_action()'
         expected_message_one = 'Jumping in '
         expected_message_two = 'my bead'
         expected_structs = ['bye', 'chao']
@@ -552,10 +526,10 @@ class TestGame:
         message = game._execute_action(expected_action)
 
         # Assert
-        mock__validate_action.assert_called_once_with(expected_action, expected_location)
+        mock__validate_action.assert_called_once_with(expected_action)
         mock__generate_title_action.assert_called_once_with(expected_action)
         mock__validate_structs.assert_called_once_with(expected_action)
-        mock__convert_structs_to_format.assert_called_once_with(expected_structs, expected_location)
+        mock__convert_structs_to_format.assert_called_once_with(expected_structs)
         assert message == expected_message_one + expected_message_two
 
     @patch('src.sniparinject.core.game.Game._convert_structs_to_format')
@@ -585,8 +559,7 @@ class TestGame:
     def test__validate_action(self):
         # Arrange
         # Act
-        game = Game('', '', IP() / Raw())
-        game._validate_action({985: 'something'}, '')
+        Game._validate_action({985: 'something'})
 
         # Assert
         assert True
@@ -594,16 +567,14 @@ class TestGame:
     def test__validate_action_exception_empty_action(self):
         # Arrange
         expected_message = 'The action is empty.'
-        expected_location = ' -> I love you baby'
 
         # Act
-        game = Game('', '', IP() / Raw())
         with raises(RuntimeError) as error:
-            game._validate_action({}, expected_location)
+            Game._validate_action({})
 
         # Assert
         assert error.type == GameError
-        assert error.value.args == (expected_message, expected_location)
+        assert error.value.args == (expected_message,)
 
     def test__validate_structs(self):
         # Arrange
@@ -685,7 +656,7 @@ class TestGame:
 
         # Act
         game = Game('', '', IP() / Raw())
-        message, size = game._join_structs(structs, '')
+        message, size = game._join_structs(structs)
 
         # Assert
         assert message == expected_formatted_struct
@@ -695,33 +666,113 @@ class TestGame:
         # Arrange
         struct = {'Knock-Knock': 'Boo!'}
         structs = [struct]
-        expected_message = f'The struct type is missing. Struct -> {struct}.'
-        expected_location = ' -> Missing as my dignity()'
+        expected_message = 'The struct number 1 has no type.'
 
         # Act
         game = Game('', '', IP() / Raw())
         with raises(RuntimeError) as error:
-            game._join_structs(structs, expected_location)
+            game._join_structs(structs)
 
         # Assert
         assert error.type == GameError
-        assert error.value.args == (expected_message, expected_location)
-        # assert message == ''
-        # assert size == 0
+        assert error.value.args == (expected_message,)
 
-    @patch('src.sniparinject.core.game.unpack')
+    def test__join_structs_exception_missing_type_named(self):
+        # Arrange
+        structs = [{'name': 'Id', 'type': 'unsigned char'}, {'name': 'Boo', 'size': 2}]
+
+        # Act
+        game = Game('', '', IP() / Raw())
+        with raises(GameError) as error:
+            game._join_structs(structs)
+
+        # Assert
+        assert error.value.args == ('The struct `Boo` has no type.',)
+
+    def test__struct_label(self):
+        assert Game._struct_label({'name': 'Id'}, 3) == '`Id`'
+        assert Game._struct_label({}, 3) == 'number 3'
+        assert Game._struct_label({'name': ''}, 2) == 'number 2'
+
+    def test__convert_structs_to_format_exception_too_short(self):
+        # Arrange
+        structs = [{'type': 'unsigned int'}]
+
+        # Act
+        game = Game('', '', IP() / Raw(b'\x01'))
+        with raises(GameError) as error:
+            game._convert_structs_to_format(structs)
+
+        # Assert
+        assert error.value.args == ('The structs need 4 bytes, but the data has 1 byte.',)
+
+    def test__convert_structs_to_format_exception_missing_type_number(self):
+        # Arrange
+        structs = [{'type': 'unsigned char'}, {'size': 1}]
+
+        # Act
+        game = Game('', '', IP() / Raw(b'\x01\x02'))
+        with raises(GameError) as error:
+            game._convert_structs_to_format(structs)
+
+        # Assert
+        assert error.value.args == ('The struct number 2 has no type.',)
+
+    def test__convert_structs_to_format_multiple_values_with_output(self):
+        # Arrange
+        structs = [{'name': 'Pair', 'type': 'unsigned short', 'size': 2, 'output': {'type': 'hex'}}]
+
+        # Act
+        game = Game('', '', IP() / Raw(b'\x0a\x00\x0b\x00'))
+        message = game._convert_structs_to_format(structs)
+
+        # Assert
+        assert f'{self.style_light} 0xa, 0xb{self.style_end}' in message
+
+    def test__convert_structs_to_format_multiple_values_with_reference(self):
+        # Arrange
+        structs = [{'type': 'unsigned short', 'size': 2, 'reference': {1: 'One'}}]
+
+        # Act
+        game = Game('', '', IP() / Raw(b'\x01\x00\x02\x00'))
+        message = game._convert_structs_to_format(structs)
+
+        # Assert
+        assert f'{self.style_light} One, 2{self.style_end}' in message
+
+    def test__convert_repeat_to_format_exception_no_structs_number(self):
+        # Arrange
+        game = Game('', '', IP() / Raw())
+
+        # Act
+        with raises(GameError) as error:
+            game._convert_repeat_to_format({'type': 'repeat'}, 3)
+
+        # Assert
+        assert error.value.args == ('The repeat struct number 3 has no structs.',)
+
+    def test__convert_repeat_to_format_exception_no_size(self):
+        # Arrange
+        repeat = {'name': 'Items', 'type': 'repeat', 'structs': [{'type': 'chars', 'size': 'rest'}]}
+        game = Game('', '', IP() / Raw())
+
+        # Act
+        with raises(GameError) as error:
+            game._convert_repeat_to_format(repeat, 1)
+
+        # Assert
+        assert error.value.args == ('The structs of the repeat struct `Items` have no size.',)
+
+    @patch('src.sniparinject.core.game.unpack_from')
     @patch('src.sniparinject.core.game.Game._get_struct_name_format')
     @patch('src.sniparinject.core.game.Game._get_data')
-    @patch('src.sniparinject.core.game.Game._join_structs')
+    @patch('src.sniparinject.core.game.Game._struct_formats')
     def test__convert_structs_to_format(self,
-                                        mock__join_structs: MagicMock,
+                                        mock__struct_formats: MagicMock,
                                         mock__get_data: MagicMock,
                                         mock__get_struct_name_format: MagicMock,
-                                        mock_unpack: MagicMock):
+                                        mock_unpack_from: MagicMock):
         # Arrange
-        expected_location = 'Bahamas'
-        expected_structs_format = '2s'
-        expected_structs_size = 16515
         expected_data = b'\x01\x03'
         expected_name = 'Johnny Bravo'
         expected_variable_one = 57
@@ -740,43 +791,35 @@ class TestGame:
             },
         ]
         mock__get_data.return_value = expected_data
-        mock__join_structs.return_value = (expected_structs_format, expected_structs_size)
-        mock_unpack.return_value = [expected_variable_one, expected_variable_two]
+        mock__struct_formats.return_value = [('B', 1), ('H', 1)]
+        mock_unpack_from.side_effect = [(expected_variable_one,), (expected_variable_two,)]
         mock__get_struct_name_format.side_effect = [expected_name, '']
 
         # Act
-        game = Game('', '', IP() / Raw())
-        message = game._convert_structs_to_format(expected_structs, expected_location)
+        game = Game('', '', IP() / Raw(b'\x00\x00'))
+        message = game._convert_structs_to_format(expected_structs)
 
         # Assert
-        mock__join_structs.assert_called_once_with(expected_structs, expected_location)
-        mock__get_data.assert_called_once_with(expected_structs_size)
-        mock_unpack.assert_called_once_with(f'<{expected_structs_format}', expected_data)
+        mock__struct_formats.assert_called_once_with(expected_structs)
+        mock__get_data.assert_called_once_with(2)
+        assert mock_unpack_from.call_args_list == [call('<B', expected_data, 0), call('<H', expected_data, 1)]
         assert message == f'{expected_name}' \
                           f'{self.style_light} {expected_variable_value_one}{self.style_end}' \
                           f'{self.style_normal} |{self.style_end}' \
                           f'{self.style_light} {expected_variable_value_two}{self.style_end}' \
                           f'{self.style_normal} |{self.style_end}'
 
-    @patch('src.sniparinject.core.game.unpack')
     @patch('src.sniparinject.core.game.Game._get_struct_output_fill_left')
     @patch('src.sniparinject.core.game.Game._get_struct_output_fill')
     @patch('src.sniparinject.core.game.Game._get_struct_output_auto_zero_fill')
     @patch('src.sniparinject.core.game.Game._get_struct_output_zero_fill')
     @patch('src.sniparinject.core.game.Game._get_struct_output_type')
-    @patch('src.sniparinject.core.game.Game._get_struct_name_format')
-    @patch('src.sniparinject.core.game.Game._get_data')
-    @patch('src.sniparinject.core.game.Game._join_structs')
     def test__convert_structs_to_format_struct_output(self,
-                                                      mock__join_structs: MagicMock,
-                                                      mock__get_data: MagicMock,
-                                                      mock__get_struct_name_format: MagicMock,
                                                       mock_get_one: MagicMock,
                                                       mock_get_two: MagicMock,
                                                       mock_get_three: MagicMock,
                                                       mock_get_four: MagicMock,
-                                                      mock_get_five: MagicMock,
-                                                      mock_unpack: MagicMock):
+                                                      mock_get_five: MagicMock):
         # Arrange
         expected_variable = 86
         expected_get_one = 'A'
@@ -784,21 +827,14 @@ class TestGame:
         expected_get_three = 'C'
         expected_get_four = 'd'
         expected_get_five = 'E'
-        structs_format = 'I'
-        structs_size = 25
-        data = b'\x01\x03'
         expected_output = {'octopus': 'octagon'}
-        expected_type = 'Typo'
+        expected_type = 'unsigned char'
         structs = [
             {
                 'output': expected_output,
                 'type': expected_type
             }
         ]
-        mock__get_data.return_value = data
-        mock__join_structs.return_value = (structs_format, structs_size)
-        mock_unpack.return_value = [expected_variable]
-        mock__get_struct_name_format.return_value = ''
         mock_get_one.return_value = expected_get_one
         mock_get_two.return_value = expected_get_two
         mock_get_three.return_value = expected_get_three
@@ -806,8 +842,8 @@ class TestGame:
         mock_get_five.return_value = expected_get_five
 
         # Act
-        game = Game('', '', IP() / Raw())
-        message = game._convert_structs_to_format(structs, '')
+        game = Game('', '', IP() / Raw(bytes([expected_variable])))
+        message = game._convert_structs_to_format(structs)
 
         # Assert
         mock_get_one.assert_called_once_with(expected_output, expected_variable)
@@ -1068,8 +1104,7 @@ class TestGame:
     def test__get_struct_exception_type_error(self):
         # Arrange
         struct_type = 'This type not exists'
-        expected_message = f'The struct type ({struct_type}) is not defined in the map of structs.'
-        expected_location = ' -> _get_struct()'
+        expected_message = f'The struct type `{struct_type}` is not known.'
 
         # Act
         game = Game('', '', IP() / Raw())
@@ -1078,7 +1113,7 @@ class TestGame:
 
         # Assert
         assert error.type == GameError
-        assert error.value.args == (expected_message, expected_location)
+        assert error.value.args == (expected_message,)
 
     def test__get_data(self):
         # Arrange
@@ -1304,9 +1339,7 @@ class TestGame:
             game._execute_action(action)
 
         # Assert
-        assert error.value.args == (
-            'The packet length (32) does not match the data (6 bytes).',
-            ' -> _execute_action()')
+        assert error.value.args == ('The packet length (32) does not match the data (6 bytes).',)
 
     def test__execute_action_variable_length_too_short(self):
         # Arrange
@@ -1330,7 +1363,7 @@ class TestGame:
             game._execute_action(action)
 
         # Assert
-        assert error.value.args == ('The variable length packet has no length.', ' -> _execute_action()')
+        assert error.value.args == ('The variable length packet has no length.',)
 
     @patch('src.sniparinject.core.game.Game._get_settings')
     def test__parse_packets_variable_length_then_next_packet(self, mock__get_settings: MagicMock):
@@ -1462,7 +1495,7 @@ class TestGame:
         # Act / Assert
         with raises(GameError) as error:
             game._execute_action(action)
-        assert 'The repeat struct needs its own structs.' in str(error.value)
+        assert 'The repeat struct `Items` has no structs.' in str(error.value)
 
     def test__execute_action_variable_length_rest_empty(self):
         # Arrange

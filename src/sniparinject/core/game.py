@@ -5,7 +5,7 @@ Parse the game data.
 """
 from logging import getLogger
 from struct import unpack, unpack_from
-from typing import Any, NoReturn, cast
+from typing import Any, cast
 
 from scapy.compat import raw
 from scapy.layers.l2 import Ether
@@ -60,9 +60,7 @@ class Game:
         try:
             self._parse_packets()
         except PARSE_ERRORS as error:
-            error_message, error_location = self._extract_exception(error)
-            error_location = f'Class Game{error_location}'
-            self._print_error(error_message, error_location)
+            self._print_error(str(error))
 
     @classmethod
     def complete_length(cls, settings_path: str, is_host: bool, data: bytes) -> int:
@@ -135,69 +133,58 @@ class Game:
             return size if size >= header_size else None
 
         try:
-            _, structs_size = self._join_structs(self._validate_structs(action), '')
+            _, structs_size = self._join_structs(self._validate_structs(action))
         except PARSE_ERRORS:
             return None
 
         return 2 + structs_size
 
-    @staticmethod
-    def _extract_exception(error: Exception) -> tuple[str, str]:
-        """
-        Extract the information from the exception error.
-
-        :type error: Exception
-        :param error: Error exception.
-
-        :rtype: tuple[str, str]
-        :return: Return the the error message and the location.
-        """
-        location = ''
-
-        if len(error.args) == 2:
-            message = error.args[0]
-            location += error.args[1]
-        else:
-            message = str(error)
-
-        return message, location
-
-    def _raise_exception(self, error: Exception, location: str = '') -> NoReturn:
-        """
-        Raise a game error taking the information from the error.
-
-        :type error: Exception
-        :param error: Error exception.
-
-        :type location: str
-        :param location: The cascade classes and functions where the error occurred.
-
-        :rtype: NoReturn
-        :return: It always raises a GameError, or the SettingsError it was given.
-        """
-        message, extracted_location = self._extract_exception(error)
-        full_location = f'{location}{extracted_location}'
-        error_class = type(error) if isinstance(error, GameError) else GameError
-        raise error_class(message, full_location) from error
-
-    def _print_error(self, error: str, location: str) -> None:
+    def _print_error(self, error: str) -> None:
         """
         Print the error.
 
         :type error: str
         :param error: Error message.
 
-        :type location: str
-        :param location: The cascade classes and functions where the error occurred.
-
         :rtype: None
         :return: Nothing.
         """
         message = Utility.text_error_format(f'Error {self.request.upper()}: {error}')
-        location = Utility.text_error_format(f'Location: {location}')
         data = Utility.text_error_format(f'Data: {self.raw_data.hex()}')
         data_copy = Utility.text_error_format(f'Data Error: {self.raw_data_copy.hex()}')
-        logger.error('%s\n%s\n%s\n%s\n', message, location, data, data_copy)
+        logger.error('%s\n%s\n%s\n', message, data, data_copy)
+
+    @staticmethod
+    def _bytes_text(size: int) -> str:
+        """
+        Write a number of bytes, for example `1 byte` or `4 bytes`.
+
+        :type size: int
+        :param size: The number of bytes.
+
+        :rtype: str
+        :return: The number with its unit.
+        """
+        return f'{size} byte' if size == 1 else f'{size} bytes'
+
+    def _need_data(self, what: str, size: int) -> None:
+        """
+        Check that the data left has at least the given size.
+
+        :type what: str
+        :param what: What needs the bytes, with the verb, for example `The packet id needs`.
+
+        :type size: int
+        :param size: The number of bytes it needs.
+
+        :rtype: None
+        :return: Nothing.
+
+        :raises GameError: When the data left is shorter.
+        """
+        if len(self.raw_data_copy) < size:
+            raise GameError(f'{what} {self._bytes_text(size)},'
+                            f' but the data has {self._bytes_text(len(self.raw_data_copy))}.')
 
     def _parse_packets(self) -> None:
         """
@@ -206,14 +193,10 @@ class Game:
         :rtype: None
         :return: Nothing.
         """
-        exception_location = ' -> _parse_packets()'
         while True:
-            settings = {}
-            try:
-                settings = self._get_settings()
-            except PARSE_ERRORS as error:
-                self._raise_exception(error, exception_location)
+            settings = self._get_settings()
 
+            self._need_data('The packet id needs', 2)
             packet_id, = unpack('<H', self._get_data(2))
             actions = settings.get('actions') or {}
             if packet_id not in actions:
@@ -226,11 +209,7 @@ class Game:
                 return
 
             action = actions.get(packet_id) or {}
-            message = ''
-            try:
-                message = self._execute_action(action)
-            except PARSE_ERRORS as error:
-                self._raise_exception(error, exception_location)
+            message = self._execute_action(action)
             self._display_message(action, message)
 
             if len(self.raw_data_copy) < 1:
@@ -242,18 +221,17 @@ class Game:
 
         :rtype: dict
         :return: The actions with the settings.
-        """
-        settings_exception = SettingsError('The Game settings are missing.',
-                                           ' -> Settings(...).get(\'Game\')')
 
+        :raises SettingsError: When the settings have no `Game` section.
+        """
         general_settings: dict = {}
         try:
             general_settings = Settings(self.settings_path).get_dictionary().get('Game') or {}
-        except PARSE_ERRORS:
-            self._raise_exception(settings_exception)
+        except PARSE_ERRORS as error:
+            raise SettingsError('The Game settings are missing.') from error
 
         if len(general_settings) < 1:
-            self._raise_exception(settings_exception)
+            raise SettingsError('The Game settings are missing.')
 
         if self.request == 'host':
             settings = general_settings.get('host') or {}
@@ -275,19 +253,17 @@ class Game:
         :rtype: str
         :return: Message of this action.
         """
-        exception_location = ' -> _execute_action()'
-
-        self._validate_action(action, exception_location)
+        self._validate_action(action)
         message = self._generate_title_action(action)
 
         next_packets = None
         if action.get('variable_length'):
-            message_length, next_packets = self._split_variable_length(exception_location)
+            message_length, next_packets = self._split_variable_length()
             message += message_length
 
         structs = self._validate_structs(action)
         if structs:
-            message += self._convert_structs_to_format(structs, exception_location)
+            message += self._convert_structs_to_format(structs)
 
         if next_packets is not None:
             if len(self.raw_data_copy) > 0:
@@ -298,7 +274,7 @@ class Game:
 
         return message
 
-    def _split_variable_length(self, exception_location: str) -> tuple[str, bytes]:
+    def _split_variable_length(self) -> tuple[str, bytes]:
         """
         Read the length of a variable length packet and keep only its body.
 
@@ -307,27 +283,18 @@ class Game:
         parse is the body of the packet, and the returned bytes are the next
         packets.
 
-        :type exception_location: str
-        :param exception_location: The function where the exception occurred.
-
         :rtype: tuple[str, bytes]
         :return: The message with the length and the data of the next packets.
         """
         header_size = 4
         if len(self.raw_data_copy) < 2:
-            self._raise_exception(
-                GameError('The variable length packet has no length.', exception_location)
-            )
+            raise GameError('The variable length packet has no length.')
 
         length, = unpack('<H', self._get_data(2))
         body_size = length - header_size
         if body_size < 0 or body_size > len(self.raw_data_copy):
-            self._raise_exception(
-                GameError(
-                    f'The packet length ({length}) does not match the data'
-                    f' ({len(self.raw_data_copy) + header_size} bytes).',
-                    exception_location)
-            )
+            raise GameError(f'The packet length ({length}) does not match the data'
+                            f' ({len(self.raw_data_copy) + header_size} bytes).')
 
         next_packets = self.raw_data_copy[body_size:]
         self.raw_data_copy = self.raw_data_copy[:body_size]
@@ -338,23 +305,21 @@ class Game:
 
         return message, next_packets
 
-    def _validate_action(self, action: dict, exception_location: str) -> None:
+    @staticmethod
+    def _validate_action(action: dict) -> None:
         """
         Validate the action.
 
         :type action: dict
         :param action: Properties of the actions.
 
-        :type exception_location: dict
-        :param exception_location: The function where the exception occurred.
-
         :rtype: None
         :return: Nothing
+
+        :raises GameError: When the action is empty.
         """
         if len(action.keys()) == 0:
-            self._raise_exception(
-                GameError('The action is empty.', exception_location)
-            )
+            raise GameError('The action is empty.')
 
     @staticmethod
     def _validate_structs(action: dict) -> list:
@@ -386,9 +351,26 @@ class Game:
 
         return message
 
-    def _join_structs(self, structs: list, exception_location: str) -> tuple[str, int]:
+    @staticmethod
+    def _struct_label(struct: dict, number: int) -> str:
         """
-        Join all the structs and return useful information.
+        Name a struct in an error message: its name, or its number.
+
+        :type struct: dict
+        :param struct: The struct information.
+
+        :type number: int
+        :param number: The position of the struct in its list, from 1.
+
+        :rtype: str
+        :return: For example `` `Name` `` or `number 2`.
+        """
+        name = struct.get('name') or None
+        return f'`{name}`' if name else f'number {number}'
+
+    def _struct_formats(self, structs: list) -> list[tuple[str, int]]:
+        """
+        Get the format and the size of each struct.
 
         A struct with `size: rest` takes the bytes left after the structs before
         it, so it reads the end of the body of a variable length packet.
@@ -396,48 +378,58 @@ class Game:
         :type structs: list
         :param structs: List with the structs information.
 
-        :type exception_location: dict
-        :param exception_location: The function where the exception occurred.
+        :rtype: list[tuple[str, int]]
+        :return: The format of the `struct` module and the size in bytes of each struct.
 
-        :rtype: tuple[str, int]
-        :return: Return the formatted message and the size in bytes.
+        :raises GameError: When a struct has no type.
         """
-        formatted_struct = ''
+        formats = []
         size = 0
-        for struct in structs:
+        for number, struct in enumerate(structs, 1):
             struct_type_setting = struct.get('type') or None
             if struct_type_setting is None:
-                self._raise_exception(
-                    GameError(
-                        f'The struct type is missing. Struct -> {struct}.',
-                        exception_location)
-                )
+                raise GameError(f'The struct {self._struct_label(struct, number)} has no type.')
 
             if struct.get('size') == REST_SIZE:
                 rest_size = max(len(self.raw_data_copy) - size, 0)
-                formatted_struct += f'{rest_size}s'
+                formats.append((f'{rest_size}s', rest_size))
                 size += rest_size
                 continue
 
             struct_repeat_count = int(struct.get('size') or 0)
-            struct_type, struct_size = self._get_struct(struct_type_setting, struct_repeat_count)
-            formatted_struct += struct_type
-            size += struct_size
+            struct_format = self._get_struct(struct_type_setting, struct_repeat_count)
+            formats.append(struct_format)
+            size += struct_format[1]
 
-        return formatted_struct, size
+        return formats
 
-    def _convert_structs_to_format(self, structs: list, exception_location: str) -> str:
+    def _join_structs(self, structs: list) -> tuple[str, int]:
+        """
+        Join all the structs and return useful information.
+
+        :type structs: list
+        :param structs: List with the structs information.
+
+        :rtype: tuple[str, int]
+        :return: Return the format of the `struct` module and the size in bytes.
+        """
+        formats = self._struct_formats(structs)
+        return ''.join(symbol for symbol, _ in formats), sum(size for _, size in formats)
+
+    def _convert_structs_to_format(self, structs: list) -> str:
         """
         Convert the structs into message format.
+
+        A struct with a `size` that is not a `chars` struct has that number of
+        values, and they are shown separated by commas.
 
         :type structs: list
         :param structs: The list with the structs.
 
-        :type exception_location: dict
-        :param exception_location: The function where the exception occurred.
-
         :rtype: str
         :return: Message of this action.
+
+        :raises GameError: When the data is shorter than the structs.
         """
         repeat = None
         if structs and self._is_repeat(structs[-1]):
@@ -445,34 +437,53 @@ class Game:
             structs = structs[:-1]
 
         message = ''
-        structs_format, structs_size = self._join_structs(structs, exception_location)
+        formats = self._struct_formats(structs)
+        structs_size = sum(size for _, size in formats)
+        self._need_data('The structs need', structs_size)
+        data = self._get_data(structs_size)
 
-        for index, variable in enumerate(
-                unpack(f'<{structs_format}', self._get_data(structs_size))):
-            struct: dict = structs[index]
+        offset = 0
+        for struct, (struct_format, struct_size) in zip(structs, formats, strict=True):
+            values = unpack_from(f'<{struct_format}', data, offset)
+            offset += struct_size
             message += self._get_struct_name_format(struct)
-
-            struct_output: dict | None = struct.get('output') or None
-            struct_reference: dict | None = struct.get('reference') or None
-            if struct_reference and variable in struct_reference:
-                variable = struct_reference[variable]
-                struct_output = {}
-
-            if struct_output:
-                variable = self._get_struct_output_type(struct_output, variable)
-                variable = self._get_struct_output_zero_fill(struct_output, variable)
-                variable = self._get_struct_output_auto_zero_fill(
-                    struct_output, variable, struct.get('type') or '')
-                variable = self._get_struct_output_fill(struct_output, variable)
-                variable = self._get_struct_output_fill_left(struct_output, variable)
-
-            message += self.text_format(f' {variable}', TextStyle.LIGHT)
+            text = ', '.join(str(self._format_value(struct, value)) for value in values)
+            message += self.text_format(f' {text}', TextStyle.LIGHT)
             message += self.text_format(' |')
 
         if repeat is not None:
-            message += self._convert_repeat_to_format(repeat, exception_location)
+            message += self._convert_repeat_to_format(repeat, len(structs) + 1)
 
         return message
+
+    def _format_value(self, struct: dict, variable: Any) -> Any:
+        """
+        Apply the `reference` and the `output` options of the struct to a value.
+
+        :type struct: dict
+        :param struct: The struct information.
+
+        :type variable: Any
+        :param variable: A value read from the data.
+
+        :rtype: Any
+        :return: The value to show.
+        """
+        struct_output: dict | None = struct.get('output') or None
+        struct_reference: dict | None = struct.get('reference') or None
+        if struct_reference and variable in struct_reference:
+            variable = struct_reference[variable]
+            struct_output = {}
+
+        if struct_output:
+            variable = self._get_struct_output_type(struct_output, variable)
+            variable = self._get_struct_output_zero_fill(struct_output, variable)
+            variable = self._get_struct_output_auto_zero_fill(
+                struct_output, variable, struct.get('type') or '')
+            variable = self._get_struct_output_fill(struct_output, variable)
+            variable = self._get_struct_output_fill_left(struct_output, variable)
+
+        return variable
 
     @staticmethod
     def _is_repeat(struct: dict) -> bool:
@@ -488,7 +499,7 @@ class Game:
         struct_type = struct.get('type')
         return isinstance(struct_type, str) and struct_type.lower() == REPEAT_TYPE
 
-    def _convert_repeat_to_format(self, repeat: dict, exception_location: str) -> str:
+    def _convert_repeat_to_format(self, repeat: dict, number: int) -> str:
         """
         Convert a `repeat` struct into message format.
 
@@ -499,29 +510,30 @@ class Game:
         :type repeat: dict
         :param repeat: The struct with the type `repeat` and its own structs.
 
-        :type exception_location: dict
-        :param exception_location: The function where the exception occurred.
+        :type number: int
+        :param number: The position of the `repeat` struct in its list, from 1.
 
         :rtype: str
         :return: Message with the number of items and each item.
+
+        :raises GameError: When the `repeat` struct has no structs, or they have no size.
         """
+        label = self._struct_label(repeat, number)
         items = repeat.get('structs') or []
         if not items:
-            self._raise_exception(
-                GameError(
-                    f'The repeat struct needs its own structs. Struct -> {repeat}.',
-                    exception_location)
-            )
+            raise GameError(f'The repeat struct {label} has no structs.')
 
-        _, item_size = self._join_structs(items, exception_location)
+        _, item_size = self._join_structs(items)
+        if item_size < 1:
+            raise GameError(f'The structs of the repeat struct {label} have no size.')
         count = len(self.raw_data_copy) // item_size
 
         message = self._get_struct_name_format(repeat)
         message += self.text_format(f' {count}', TextStyle.LIGHT)
         message += self.text_format(' |')
-        for number in range(1, count + 1):
-            message += self.text_format(f' #{number}', TextStyle.BOLD)
-            message += self._convert_structs_to_format(items, exception_location)
+        for item in range(1, count + 1):
+            message += self.text_format(f' #{item}', TextStyle.BOLD)
+            message += self._convert_structs_to_format(items)
 
         return message
 
@@ -687,15 +699,9 @@ class Game:
         :rtype: tuple[str, int]
         :return: The struct symbol and its size.
         """
-        exception_location = ' -> _get_struct()'
-
         struct = STRUCT_TYPES.get(struct_type.lower()) if isinstance(struct_type, str) else None
         if struct is None:
-            self._raise_exception(
-                GameError(
-                    f'The struct type ({struct_type}) is not defined in the map of structs.',
-                    exception_location)
-            )
+            raise GameError(f'The struct type `{struct_type}` is not known.')
 
         symbol, size = struct
         if repeat_count > 1:
