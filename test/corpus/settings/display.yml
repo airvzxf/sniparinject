@@ -1,0 +1,20 @@
+# Display filters and a log file.
+Server:
+  ip: 10.0.0.1
+  port: 5122
+Game:
+  host:
+    actions:
+      0x0001:
+        title: Keep this
+      0x0002:
+        title: Keep but Drop
+      0x0003:
+        title: Other
+Display:
+  include:
+    - Keep
+    - '^<-- Oth(?=er)'
+  exclude:
+    - Drop
+  log_file: display.log

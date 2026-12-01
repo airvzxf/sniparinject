@@ -1,0 +1,12 @@
+# An invalid Display pattern.
+Server:
+  ip: 10.0.0.1
+  port: 5122
+Game:
+  host:
+    actions:
+      0x0001:
+        title: Bad pattern
+Display:
+  include:
+    - '('
