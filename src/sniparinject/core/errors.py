@@ -10,10 +10,7 @@ from yaml import YAMLError
 
 class GameError(RuntimeError):
     """
-    The game data or its settings can not be parsed.
-
-    The first argument is the message and the second one, when it is given,
-    is the cascade of classes and functions where the error occurred.
+    The game data or its settings can not be parsed. The argument is the message.
     """
 
 

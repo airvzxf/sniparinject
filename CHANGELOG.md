@@ -6,6 +6,19 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The parser errors have their own messages, for example `The structs need
+  50 bytes, but the data has 12 bytes.`, instead of the text of the Python
+  exception, and the `Location:` line is gone. A struct is named by its
+  `name` or its number, and an invalid `Display` pattern no longer adds the
+  detail of the regular expression module.
+
+### Fixed
+
+- A struct with `size: N` on a type that is not `chars` showed `list index out
+  of range`. It now shows its N values separated by commas.
+
 ## [1.5.0] - 2026-11-29
 
 ### Added

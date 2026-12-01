@@ -107,7 +107,7 @@ def is_shown(text: str, include: Any, exclude: Any) -> bool:
         includes = _compile(_as_tuple(include))
         excludes = _compile(_as_tuple(exclude))
     except re.error as error:
-        logger.error('Display: the pattern `%s` is not valid: %s', error.pattern, error)
+        logger.error('Display: the pattern `%s` is not valid.', error.pattern)
         return True
 
     if includes and not any(pattern.search(text) for pattern in includes):
@@ -203,4 +203,5 @@ def _write_log(path: Path, text: str) -> None:
         with path.open('a', encoding='utf-8') as file:
             file.write(text + '\n')
     except OSError as error:
-        logger.error('Display: can not write the log file `%s`: %s', path, error)
+        reason = error.strerror or 'unknown error'
+        logger.error('Display: can not write the log file `%s`: %s.', path, reason)

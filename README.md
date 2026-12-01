@@ -395,8 +395,10 @@ list of every problem found.
 
 The option `size` returns the number of repeats of this struct. One example is
 if the setting's action has `type: int` and `size: 8`, it will returns
-`8i` and it is exactly the same to write `iiiiiiii`. The example below will
-return `5s`.
+`8i` and it is exactly the same to write `iiiiiiii`. The output shows the 8
+values separated by commas, for example `1, 2, 3, 4, 5, 6, 7, 8`, and the
+`output` and `reference` options apply to each value. In a `chars` struct the
+size is the length of the text. The example below will return `5s`.
 
 ```yaml
 structs:
