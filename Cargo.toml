@@ -1,0 +1,25 @@
+[package]
+name = "sniparinject"
+version = "2.0.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Sniff, parse and inject the packets of a network game, with the protocol described in a YAML file."
+license-file = "LICENSE"
+repository = "https://github.com/airvzxf/sniparinject"
+readme = "README.md"
+publish = false
+include = ["/src/*.rs", "/LICENSE", "/README.md", "/Cargo.toml"]
+
+[dependencies]
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+fancy-regex = "0.20.2"
+yaml-rust2 = "0.13.2"
+
+[dev-dependencies]
+serde_json = "1.0.154"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
