@@ -1,13 +1,13 @@
 //! Command line of `SniParInject`: sniff the packets described by a settings
 //! file.
 //!
-//! The sniffer and the proxy are not in the Rust version yet: the command
-//! reads and checks the settings, and `--check` only checks them.
+//! The proxy is not in the Rust version yet: settings with a `Proxy`
+//! section are checked and then refused. `--check` only checks the settings.
 
 use std::io::Write as _;
 use std::process::ExitCode;
 
-use sniparinject::{Settings, validate_settings};
+use sniparinject::{Output, Settings, Sniffer, validate_settings};
 
 const USAGE: &str = "usage: sniparinject [-h] [--version] [--check] settings";
 
@@ -73,14 +73,17 @@ fn run(path: &str, check: bool) -> Result<(), String> {
         return Ok(());
     }
 
-    let runner = if settings.section("Proxy").is_some() {
-        "The proxy"
-    } else {
-        "The sniffer"
-    };
-    Err(format!(
-        "{runner} is not available yet in the Rust version."
-    ))
+    if settings.section("Proxy").is_some() {
+        return Err("The proxy is not available yet in the Rust version.".to_owned());
+    }
+
+    let mut sniffer = Sniffer::new(settings)?;
+    println!("{}", sniffer.config().summary());
+    let (mut stdout, mut stderr) = (std::io::stdout(), std::io::stderr());
+    sniffer.start(&mut Output {
+        stdout: &mut stdout,
+        stderr: &mut stderr,
+    })
 }
 
 fn main() -> ExitCode {
