@@ -9,7 +9,9 @@
 pub mod display;
 pub mod game;
 pub mod settings;
+pub mod sniffer;
 pub mod structs;
+pub mod tcp_stream;
 pub mod validate;
 pub mod value;
 mod yaml;
@@ -17,5 +19,6 @@ mod yaml;
 pub use display::Output;
 pub use game::{complete_length, parse};
 pub use settings::Settings;
+pub use sniffer::Sniffer;
 pub use validate::validate_settings;
 pub use value::Value;
