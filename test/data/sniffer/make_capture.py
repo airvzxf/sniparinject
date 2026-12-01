@@ -4,7 +4,9 @@ segments, a packet of another host, an unknown id, FIN, RST and a new connection
 Run it with the project venv: venv/bin/python test/data/sniffer/make_capture.py test/data/sniffer/reassembly.pcap
 """
 import sys
-from scapy.all import Ether, IP, TCP, UDP, Raw, wrpcap
+
+from scapy.all import IP, TCP, Ether, Raw, wrpcap
+
 out = sys.argv[1]  # test/data/sniffer/reassembly.pcap
 srv, cli = '10.0.0.1', '10.0.0.2'
 def seg(src, sp, dst, dp, seq, data=b'', flags='PA'):
