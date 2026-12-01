@@ -10,10 +10,12 @@ pub mod display;
 pub mod game;
 pub mod settings;
 pub mod structs;
+pub mod validate;
 pub mod value;
 mod yaml;
 
 pub use display::Output;
 pub use game::{complete_length, parse};
 pub use settings::Settings;
+pub use validate::validate_settings;
 pub use value::Value;
