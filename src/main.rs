@@ -5,6 +5,7 @@
 use std::io::Write as _;
 use std::process::ExitCode;
 
+use sniparinject::validate::control_warning;
 use sniparinject::{Output, Settings, Sniffer, validate_settings};
 
 const USAGE: &str = "usage: sniparinject [-h] [--version] [--check] settings";
@@ -67,6 +68,9 @@ fn run(path: &str, check: bool) -> Result<(), String> {
     }
     validate_settings(settings.root())?;
     if check {
+        if let Some(warning) = control_warning(settings.root()) {
+            eprintln!("{warning}");
+        }
         println!("The settings are valid.");
         return Ok(());
     }

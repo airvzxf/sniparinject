@@ -178,6 +178,29 @@ before `Proxy::run`: its `on_event` gets every packet of both sides, the
 injected ones too, after the proxy forwards them. A hook only watches; to
 answer a packet it keeps an `Injector` and sends with it.
 
+Other programs, in any language, drive the proxy through `Proxy.control`: a
+TCP address (`127.0.0.1:7777`, or a port alone) or a Unix socket
+(`unix:control.sock`, relative to the settings file). Each client sends one
+JSON command per line, with the keys of an `Inject` key, and gets every
+packet that goes through the proxy as one line of the `json_file` format
+(see Display). Anyone who reaches the control can inject packets, so the
+proxy and `--check` warn when it listens outside this computer.
+
+```yaml
+Proxy:
+  listen: 127.0.0.1:15122
+  control: 127.0.0.1:7777
+```
+
+```bash
+nc 127.0.0.1 7777
+{"side": "node", "packet": 137, "values": [15, 7]}
+{"side": "host", "raw": "7d 00"}
+```
+
+A command that can't be read gets a line with `"type": "rejected"`, its
+`message` and the `command`.
+
 ### Example
 
 This example is for the game `Mana Plus`.

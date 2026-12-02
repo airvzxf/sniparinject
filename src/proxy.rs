@@ -1,7 +1,8 @@
 //! Stand between the game client and the server: forward the bytes both
 //! ways, print the game packets, and inject the packets of the `Inject`
 //! settings when their keys are pressed, or the packets that an [`Injector`]
-//! sends. Each [`Hook`] of the proxy sees the packets too.
+//! sends. Each [`Hook`] of the proxy sees the packets too, and the clients
+//! of the `Proxy.control` socket can inject and watch them.
 
 use std::fmt::Write as _;
 use std::mem;
@@ -12,6 +13,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
+use crate::control::{self, Broadcast, ControlAddress, ControlListener};
 use crate::display::{Console, reason, report, write_json};
 use crate::game::{complete_length, parse_packets, print_parsed};
 use crate::inject::{Injection, Side, build_injections, pack_packet};
@@ -19,7 +21,7 @@ use crate::keyboard::{self, Combinations, KeyEvent};
 use crate::packet::{self, ParseError, Parsed};
 use crate::settings::{LiveSettings, Settings};
 use crate::sniffer::parse_port;
-use crate::validate::parse_listen;
+use crate::validate::{control_warning, parse_control, parse_listen};
 use crate::value::Value;
 
 /// The most bytes read at once from one side.
@@ -29,6 +31,7 @@ const READ_SIZE: usize = 65536;
 pub struct Proxy {
     settings: Settings,
     listen: (String, u16),
+    control: Option<ControlAddress>,
     server: (String, u16),
     injections: Vec<Injection>,
     device: Option<PathBuf>,
@@ -158,12 +161,14 @@ impl Proxy {
     /// The settings are not valid.
     pub fn new(settings: Settings) -> Result<Self, String> {
         let root = settings.root().as_map();
-        let listen = parse_listen(
-            root.get_str("Proxy")
-                .unwrap_or(&Value::None)
-                .as_map()
-                .get_str("listen"),
-        )?;
+        let proxy = root.get_str("Proxy").unwrap_or(&Value::None).as_map();
+        let listen = parse_listen(proxy.get_str("listen"))?;
+        let control = parse_control(proxy.get_str("control"))?.map(|control| match control {
+            ControlAddress::Unix(path) => {
+                ControlAddress::Unix(settings.resolve_path(&path.to_string_lossy()))
+            }
+            tcp @ ControlAddress::Tcp(..) => tcp,
+        });
         let server = root.get_str("Server").unwrap_or(&Value::None).as_map();
         let ip = server.get_str("ip").map(Value::py_str).unwrap_or_default();
         let Some(port) = parse_port(server.get_str("port"))? else {
@@ -182,6 +187,7 @@ impl Proxy {
         Ok(Self {
             settings,
             listen,
+            control,
             server: (ip, port),
             injections,
             device,
@@ -213,8 +219,12 @@ impl Proxy {
         let (listen_ip, listen_port) = &self.listen;
         let (host_ip, host_port) = &self.server;
         let mut text = format!(
-            "\n=== Proxy ===\nListen:    {listen_ip}:{listen_port}\nHost IP:   {host_ip}\nHost Port: {host_port}\n\n"
+            "\n=== Proxy ===\nListen:    {listen_ip}:{listen_port}\nHost IP:   {host_ip}\nHost Port: {host_port}\n"
         );
+        if let Some(control) = &self.control {
+            let _ = writeln!(text, "Control:   {control}");
+        }
+        text.push('\n');
         if !self.injections.is_empty() {
             text.push_str("=== Inject ===\n");
             for injection in &self.injections {
@@ -227,28 +237,45 @@ impl Proxy {
 
     /// Accept the clients of the listener and connect each one to the
     /// server, forever. The key events come from the keyboards, the other
-    /// packets to inject from the injectors.
+    /// packets to inject from the injectors and the `Proxy.control` clients.
     ///
     /// # Errors
     ///
-    /// A key name of the injections is not known.
+    /// A key name of the injections is not known, or the control can not
+    /// listen.
     pub async fn serve(
-        self,
+        mut self,
         listener: TcpListener,
         console: Console,
         mut keys: UnboundedReceiver<KeyEvent>,
     ) -> Result<(), String> {
+        let mut combinations = Combinations::new(&self.injections)?;
+        if let Some(address) = &self.control {
+            let listener = ControlListener::bind(address).await?;
+            if let Some(warning) = control_warning(self.settings.root()) {
+                console.with(|output| {
+                    let _ = writeln!(output.stderr, "{warning}");
+                });
+            }
+            let broadcast = Broadcast::new();
+            tokio::spawn(control::serve(
+                listener,
+                self.injector("control"),
+                broadcast.0.clone(),
+                self.settings.clone(),
+                console.clone(),
+            ));
+            self.hooks.push(Box::new(broadcast));
+        }
         let Self {
             settings,
             server,
-            injections,
             requests: _requests,
             mut received,
             hooks,
             ..
         } = self;
         let hooks: Hooks = Arc::new(Mutex::new(hooks));
-        let mut combinations = Combinations::new(&injections)?;
         let mut live = LiveSettings::new(settings.clone());
         let (events, mut connection_events) = mpsc::unbounded_channel();
         let mut current: Option<Connection> = None;
@@ -641,6 +668,22 @@ Game:
             "\n=== Proxy ===\nListen:    127.0.0.1:15122\nHost IP:   127.0.0.1\nHost Port: 5122\n\n\
              === Inject ===\nrightctrl+1 -> node 7d 00\n\n"
         );
+        let proxy = Proxy::new(settings(5122, "")).unwrap();
+        let text = SETTINGS.replace("PORT", "5122").replace(
+            "  listen: 127.0.0.1:15122\n",
+            "  control: unix:/run/c.sock\n",
+        );
+        let control = Proxy::new(Settings::from_value(
+            "/nonexistent/settings.yml",
+            crate::yaml::load(&text).unwrap(),
+        ))
+        .unwrap();
+        assert!(proxy.summary().ends_with("Host Port: 5122\n\n"));
+        assert!(
+            control
+                .summary()
+                .ends_with("Host Port: 5122\nControl:   unix:/run/c.sock\n\n")
+        );
     }
 
     #[tokio::test]
@@ -965,5 +1008,122 @@ Game:
             ],
         );
         assert_eq!(*second.lock().unwrap(), first);
+    }
+
+    /// Read one line of a control client.
+    async fn read_line(reader: &mut (impl tokio::io::AsyncBufRead + Unpin)) -> String {
+        use tokio::io::AsyncBufReadExt as _;
+        let mut line = String::new();
+        reader.read_line(&mut line).await.unwrap();
+        line
+    }
+
+    #[tokio::test]
+    async fn a_control_client_injects_and_watches_the_packets() {
+        let (console, stdout, stderr) = console();
+        let control_port = free_port().await;
+        let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let server_port = server.local_addr().unwrap().port();
+        let text = SETTINGS.replace("PORT", &server_port.to_string()).replace(
+            "  listen: 127.0.0.1:15122\n",
+            &format!("  listen: 127.0.0.1:15122\n  control: {control_port}\n"),
+        );
+        let settings = Settings::from_value(
+            "/nonexistent/settings.yml",
+            crate::yaml::load(&text).unwrap(),
+        );
+        let (port, _keys, _) = start_proxy(settings, &console).await;
+
+        let mut control = None;
+        for _ in 0..200 {
+            if let Ok(stream) = TcpStream::connect(("127.0.0.1", control_port)).await {
+                control = Some(stream);
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        let mut control = tokio::io::BufReader::new(control.expect("the control socket"));
+        let mut client = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let (mut game_server, _) = server.accept().await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+
+        client.write_all(&[0x7d, 0x00]).await.unwrap();
+        let mut forwarded = vec![0; 2];
+        game_server.read_exact(&mut forwarded).await.unwrap();
+        let line = read_line(&mut control).await;
+        assert!(
+            line.contains(r#""type":"packet","side":"node","id":125,"title":"Scenario change""#)
+                && line.ends_with("}\n")
+                && !line.contains("injected"),
+            "{line}"
+        );
+
+        control
+            .get_mut()
+            .write_all(b"{\"side\": \"host\", \"packet\": 128, \"values\": [15]}\n\nnot json\n")
+            .await
+            .unwrap();
+        let mut injected = vec![0; 6];
+        client.read_exact(&mut injected).await.unwrap();
+        assert_eq!(injected, [0x80, 0x00, 0x0f, 0x00, 0x00, 0x00]);
+        let mut lines = [read_line(&mut control).await, read_line(&mut control).await];
+        lines.sort_by_key(|line| line.contains("rejected"));
+        assert!(
+            lines[0].contains(r#""side":"host","id":128,"title":"NPC Monster Check""#)
+                && lines[0].ends_with(",\"injected\":true}\n"),
+            "{lines:?}"
+        );
+        assert!(
+            lines[1]
+                .contains(r#""type":"rejected","message":"Command `not json` is not valid JSON: "#)
+                && lines[1].ends_with("\"command\":\"not json\"}\n"),
+            "{lines:?}"
+        );
+        wait_for(&stdout, "Inject: control -> host 80 00 0f 00 00 00\n").await;
+        wait_for(&stderr, "Control: Command `not json` is not valid JSON: ").await;
+    }
+
+    #[tokio::test]
+    async fn a_control_listens_on_a_unix_socket() {
+        let (console, _, _) = console();
+        let folder =
+            std::env::temp_dir().join(format!("sniparinject-control-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let socket = folder.join("control.sock");
+        // A socket left by an earlier run is replaced.
+        drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
+        let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let server_port = server.local_addr().unwrap().port();
+        let text = SETTINGS.replace("PORT", &server_port.to_string()).replace(
+            "  listen: 127.0.0.1:15122\n",
+            "  listen: 127.0.0.1:15122\n  control: unix:control.sock\n",
+        );
+        let settings = Settings::from_value(
+            folder.join("settings.yml"),
+            crate::yaml::load(&text).unwrap(),
+        );
+        let (port, _keys, _) = start_proxy(settings, &console).await;
+
+        let mut control = None;
+        for _ in 0..200 {
+            if let Ok(stream) = tokio::net::UnixStream::connect(&socket).await {
+                control = Some(stream);
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        let mut control = control.expect("the control socket");
+        let _client = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let (mut game_server, _) = server.accept().await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+
+        control
+            .write_all(b"{\"side\": \"node\", \"raw\": \"7d 00\"}\n")
+            .await
+            .unwrap();
+        let mut injected = vec![0; 2];
+        game_server.read_exact(&mut injected).await.unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(injected, [0x7d, 0x00]);
     }
 }

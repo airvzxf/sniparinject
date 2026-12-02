@@ -184,7 +184,7 @@ fn log(path: &Path, message: &str, output: &mut Output<'_>) {
 }
 
 /// The local date and time, in milliseconds.
-fn now() -> String {
+pub(crate) fn now() -> String {
     chrono::Local::now()
         .format("%Y-%m-%d %H:%M:%S%.3f")
         .to_string()
