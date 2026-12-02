@@ -18,7 +18,7 @@ enum Style {
 
 /// The game data or its settings can not be parsed. The text is the message.
 #[derive(Debug)]
-struct GameError(String);
+pub(crate) struct GameError(pub(crate) String);
 
 type Result<T> = std::result::Result<T, GameError>;
 
@@ -27,10 +27,10 @@ fn error<T>(message: impl Into<String>) -> Result<T> {
 }
 
 /// How to read one struct: its type, how many values, and its size.
-struct Format {
-    kind: StructType,
-    count: usize,
-    size: usize,
+pub(crate) struct Format {
+    pub(crate) kind: StructType,
+    pub(crate) count: usize,
+    pub(crate) size: usize,
 }
 
 /// Parse the game data and show one line for each packet.
@@ -114,12 +114,12 @@ fn is_repeat(field: &Value) -> bool {
     matches!(field.get("type"), Some(Value::Str(name)) if name.to_lowercase() == REPEAT_TYPE)
 }
 
-fn is_rest(field: &Value) -> bool {
+pub(crate) fn is_rest(field: &Value) -> bool {
     matches!(field.get("size"), Some(Value::Str(size)) if size == REST_SIZE)
 }
 
 /// Name a struct in an error message: its name, or its number.
-fn struct_label(field: &Value, number: usize) -> String {
+pub(crate) fn struct_label(field: &Value, number: usize) -> String {
     match field.get("name").filter(|name| name.truthy()) {
         Some(name) => format!("`{name}`"),
         None => format!("number {number}"),
@@ -127,7 +127,7 @@ fn struct_label(field: &Value, number: usize) -> String {
 }
 
 /// The number of a `size` setting, as Python's `int()` reads it.
-fn size_count(field: &Value, number: usize) -> Result<i128> {
+pub(crate) fn size_count(field: &Value, number: usize) -> Result<i128> {
     let size = field.get("size").unwrap_or(&Value::None);
     let count = match size {
         _ if !size.truthy() => Some(0),
@@ -148,7 +148,7 @@ fn size_count(field: &Value, number: usize) -> Result<i128> {
 }
 
 /// The struct type of a `type` setting, and how many values it reads.
-fn struct_format(type_name: &Value, count: i128) -> Result<Format> {
+pub(crate) fn struct_format(type_name: &Value, count: i128) -> Result<Format> {
     let kind = match type_name {
         Value::Str(name) => StructType::from_name(name),
         _ => None,

@@ -13,8 +13,11 @@ include = ["/src/*.rs", "/LICENSE", "/README.md", "/Cargo.toml"]
 [dependencies]
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 etherparse = "0.21.1"
+evdev = "0.13.2"
 fancy-regex = "0.20.2"
+half = "2.7.1"
 pcap = "2.5.0"
+tokio = { version = "1.54.1", features = ["rt", "net", "io-util", "macros", "sync", "time"] }
 yaml-rust2 = "0.13.2"
 
 [dev-dependencies]

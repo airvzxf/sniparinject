@@ -8,6 +8,9 @@
 
 pub mod display;
 pub mod game;
+pub mod inject;
+pub mod keyboard;
+pub mod proxy;
 pub mod settings;
 pub mod sniffer;
 pub mod structs;

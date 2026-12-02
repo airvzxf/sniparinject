@@ -1,6 +1,7 @@
 //! The settings file: the protocol of the game and the options of the tool.
 
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use crate::value::Value;
 use crate::yaml;
@@ -90,6 +91,38 @@ impl Settings {
 
         self.path.parent().unwrap_or(Path::new("")).join(expanded)
     }
+}
+
+/// The settings file, read again when it changes, so the parser uses the
+/// new actions without a restart.
+pub struct LiveSettings {
+    settings: Settings,
+    modified: Option<SystemTime>,
+}
+
+impl LiveSettings {
+    /// Watch the file of the settings.
+    #[must_use]
+    pub fn new(settings: Settings) -> Self {
+        let modified = modified(settings.path());
+        Self { settings, modified }
+    }
+
+    /// The settings, read again when the file changed.
+    pub fn current(&mut self) -> &Settings {
+        let modified = modified(self.settings.path());
+        if modified != self.modified {
+            self.modified = modified;
+            self.settings = Settings::load_or_empty(self.settings.path());
+        }
+        &self.settings
+    }
+}
+
+fn modified(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path)
+        .and_then(|metadata| metadata.modified())
+        .ok()
 }
 
 #[cfg(test)]

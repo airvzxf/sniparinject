@@ -6,6 +6,7 @@
 
 use fancy_regex::Regex;
 
+use crate::inject::{build_injections, key_codes, parse_keys};
 use crate::structs::{REPEAT_TYPE, REST_SIZE, StructType};
 use crate::value::{EMPTY_MAP, Map, Value};
 
@@ -144,15 +145,36 @@ fn check_proxy(settings: &Map, server: &Map, problems: &mut Vec<String>) {
 }
 
 /// Check the `Inject` settings. The packets are sent through the proxy, so
-/// they need the `Proxy` settings.
+/// they need the `Proxy` settings; each packet must be possible to build and
+/// each key name must be known.
 fn check_inject(settings: &Map, problems: &mut Vec<String>) {
-    if settings.get_str("Inject").is_some() && settings.get_str("Proxy").is_none() {
+    let Some(inject) = settings.get_str("Inject") else {
+        return;
+    };
+
+    if settings.get_str("Proxy").is_none() {
         problems
             .push("Inject needs the Proxy settings, the packets are sent through it.".to_owned());
     }
+    if let Err(found) = build_injections(settings) {
+        problems.extend(found);
+    }
+    for (combination, _) in inject
+        .as_map()
+        .get_str("keys")
+        .map_or(&EMPTY_MAP, Value::as_map)
+        .iter()
+    {
+        for name in parse_keys(combination).unwrap_or_default() {
+            if let Err(problem) = key_codes(&name) {
+                if !problems.contains(&problem) {
+                    problems.push(problem);
+                }
+            }
+        }
+    }
 }
 
-/// Check the filters and the log file of the `Display` settings.
 fn check_display(display: &Map, problems: &mut Vec<String>) {
     for key in ["include", "exclude"] {
         let patterns = match display.get_str(key) {
@@ -535,7 +557,7 @@ Game:
                 "Proxy only works with Server.protocol `tcp`.",
             ),
             (
-                "Server: {}\nGame: {node: {display_message: no}}\nInject: {keys: {}}",
+                "Server: {}\nGame: {node: {display_message: no}}\nInject: {keys: {f5: {side: host, raw: '00'}}}",
                 "Inject needs the Proxy settings, the packets are sent through it.",
             ),
         ];
@@ -705,6 +727,24 @@ Game:
                 ".structs[0].size `rest` can not be inside a `repeat` struct.",
             ),
         ]);
+    }
+
+    #[test]
+    fn inject_problems() {
+        let inject = |keys: &str| {
+            format!("{VALID}\nProxy:\nInject: {{keys: {{{keys}: {{side: host, raw: '00'}}}}}}")
+        };
+        assert_eq!(check(&inject("f5")), Ok(()));
+        assert_eq!(check(&inject("ctrl+shift+a")), Ok(()));
+        assert_eq!(
+            problem(&inject("rightctrl+nokey")),
+            "Inject.keys: the key `nokey` is not known. Use the names of the Linux input keys without KEY_, for example rightctrl, f5 or 1."
+        );
+        let without_proxy = format!("{VALID}\nInject: {{keys: {{f5: {{side: up, raw: '00'}}}}}}");
+        assert_eq!(
+            problem(&without_proxy),
+            "Inject needs the Proxy settings, the packets are sent through it.\n  - Inject.keys.f5.side `up` must be node or host."
+        );
     }
 
     #[test]

@@ -1,8 +1,6 @@
 //! Command line of `SniParInject`: sniff the packets described by a settings
-//! file.
-//!
-//! The proxy is not in the Rust version yet: settings with a `Proxy`
-//! section are checked and then refused. `--check` only checks the settings.
+//! file, or stand between the game and its server with a `Proxy` section.
+//! `--check` only checks the settings.
 
 use std::io::Write as _;
 use std::process::ExitCode;
@@ -74,7 +72,7 @@ fn run(path: &str, check: bool) -> Result<(), String> {
     }
 
     if settings.section("Proxy").is_some() {
-        return Err("The proxy is not available yet in the Rust version.".to_owned());
+        return sniparinject::proxy::run(settings);
     }
 
     let mut sniffer = Sniffer::new(settings)?;
