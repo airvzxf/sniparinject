@@ -1,20 +1,13 @@
 //! Parse the game data with the actions of the settings.
 
 use crate::display::{Output, show};
+use crate::packet::{Content, Event, Field, Item, Packet, ParseError, Parsed, UnknownPacket};
 use crate::settings::Settings;
 use crate::structs::{REPEAT_TYPE, REST_SIZE, StructType};
+use crate::text::{error_lines, packet_line, unknown_lines};
 use crate::value::{EMPTY_MAP, Map, Value, hex, int_hex};
 
 const HEADER_SIZE: usize = 4;
-
-/// The style of a piece of a packet line.
-#[derive(Clone, Copy)]
-enum Style {
-    Title,
-    Normal,
-    Bold,
-    Light,
-}
 
 /// The game data or its settings can not be parsed. The text is the message.
 #[derive(Debug)]
@@ -39,17 +32,37 @@ pub(crate) struct Format {
 /// packets. An error stops the parse and is written to the error output
 /// with the data.
 pub fn parse(settings: &Settings, is_host: bool, data: &[u8], output: &mut Output<'_>) {
-    let mut game = Game::new(settings, is_host, data);
-    if let Err(GameError(message)) = game.parse_packets(output) {
-        let request = game.request().to_uppercase();
-        let _ = writeln!(
-            output.stderr,
-            "{}\n{}\n{}\n",
-            error_format(&format!("Error {request}: {message}")),
-            error_format(&format!("Data: {}", hex(game.raw))),
-            error_format(&format!("Data Error: {}", hex(game.rest))),
-        );
+    let parsed = parse_packets(settings, is_host, data);
+    for event in parsed.events.iter().filter(|event| event.display()) {
+        let message = match event {
+            Event::Packet(packet) => packet_line(packet),
+            Event::Unknown(unknown) => unknown_lines(unknown),
+        };
+        show(settings, &message, output);
     }
+    if let Some(error) = &parsed.error {
+        let _ = writeln!(output.stderr, "{}", error_lines(error));
+    }
+}
+
+/// Read the packets of the game data as structured events.
+///
+/// `is_host` tells that the host sent the data. The data can hold several
+/// packets. An error stops the parse: the result has the packets before it.
+#[must_use]
+pub fn parse_packets(settings: &Settings, is_host: bool, data: &[u8]) -> Parsed {
+    let mut game = Game::new(settings, is_host, data);
+    let mut events = Vec::new();
+    let error = game
+        .parse_packets(&mut events)
+        .err()
+        .map(|GameError(message)| ParseError {
+            from_host: is_host,
+            message,
+            raw: data.to_vec(),
+            rest: game.rest.to_vec(),
+        });
+    Parsed { events, error }
 }
 
 /// Measure how many bytes at the start of the data are complete packets.
@@ -106,8 +119,12 @@ fn bytes_text(size: usize) -> String {
     }
 }
 
-fn error_format(text: &str) -> String {
-    format!("\x1b[00;37;41m{text}\x1b[0m")
+/// The `name` of a struct, if it has one.
+fn field_name(field: &Value) -> Option<String> {
+    field
+        .get("name")
+        .filter(|name| name.truthy())
+        .map(Value::py_str)
 }
 
 fn is_repeat(field: &Value) -> bool {
@@ -292,21 +309,6 @@ impl<'a> Game<'a> {
         if self.is_host { "host" } else { "node" }
     }
 
-    fn text_format(&self, text: &str, style: Style) -> String {
-        let code = match style {
-            Style::Title => "00;93;",
-            Style::Normal => "00;30;",
-            Style::Bold => "00;37;",
-            Style::Light => "00;96;",
-        };
-        let background = if self.is_host { "44" } else { "100" };
-        format!("\x1b[{code}{background}m{text}\x1b[0m")
-    }
-
-    fn separator(&self) -> String {
-        self.text_format(" |", Style::Normal)
-    }
-
     /// The settings of the side that sent the data, `host` or `node`.
     fn side_settings(&mut self) -> Result<&'a Map> {
         let game = match self.settings.section("Game") {
@@ -341,7 +343,7 @@ impl<'a> Game<'a> {
         data
     }
 
-    fn parse_packets(&mut self, output: &mut Output<'_>) -> Result<()> {
+    fn parse_packets(&mut self, events: &mut Vec<Event>) -> Result<()> {
         loop {
             let side = self.side_settings()?;
             self.need_data("The packet id needs", 2)?;
@@ -350,31 +352,26 @@ impl<'a> Game<'a> {
             let actions = truthy_map(side.get_str("actions"));
 
             let Some(action) = actions.get(&Value::Int(packet_id.into())) else {
-                if self.display_message {
-                    let message = format!(
-                        "{} | ID {} | {}\n     |-> {}",
-                        self.request().to_uppercase(),
-                        int_hex(packet_id.into()),
-                        hex(self.rest),
-                        hex(self.raw)
-                    );
-                    show(self.settings, &message, output);
-                }
+                events.push(Event::Unknown(UnknownPacket {
+                    from_host: self.is_host,
+                    id: packet_id,
+                    data: self.rest.to_vec(),
+                    raw: self.raw.to_vec(),
+                    display: self.display_message,
+                }));
                 return Ok(());
             };
 
             let action = truthy_map(Some(action));
-            let message = self.execute_action(action)?;
+            let mut packet = self.execute_action(packet_id, action)?;
             let action_display = action
                 .get_str("display_message")
                 .filter(|value| !matches!(value, Value::None));
-            let shown = match action_display {
+            packet.display = match action_display {
                 None => self.display_message,
                 Some(value) => value.truthy(),
             };
-            if shown {
-                show(self.settings, &message, output);
-            }
+            events.push(Event::Packet(packet));
 
             if self.rest.is_empty() {
                 return Ok(());
@@ -382,7 +379,7 @@ impl<'a> Game<'a> {
         }
     }
 
-    fn execute_action(&mut self, action: &'a Map) -> Result<String> {
+    fn execute_action(&mut self, id: u16, action: &'a Map) -> Result<Packet> {
         if action.is_empty() {
             return error("The action is empty.");
         }
@@ -391,45 +388,46 @@ impl<'a> Game<'a> {
             .get_str("title")
             .filter(|title| title.truthy())
             .map(Value::py_str);
-        let direction = if self.is_host { "<--" } else { "-->" };
-        let mut message = self.text_format(
-            &format!("{direction} {}", title.unwrap_or_default()),
-            Style::Title,
-        );
-        message += &self.separator();
+        let mut packet = Packet {
+            from_host: self.is_host,
+            id,
+            title: title.unwrap_or_default(),
+            length: None,
+            fields: Vec::new(),
+            data: Vec::new(),
+            display: true,
+        };
 
         let mut next_packets = None;
         if action.get_str("variable_length").is_some_and(Value::truthy) {
-            next_packets = Some(self.split_variable_length(&mut message)?);
+            let (length, next) = self.split_variable_length()?;
+            packet.length = Some(length);
+            next_packets = Some(next);
         }
 
         let structs = struct_list(action.get_str("structs"));
         if !structs.is_empty() {
-            message += &self.convert_structs(structs)?;
+            packet.fields = self.convert_structs(structs)?;
         }
 
         if let Some(next_packets) = next_packets {
-            if !self.rest.is_empty() {
-                message += &self.text_format(" Data", Style::Bold);
-                message += &self.text_format(&format!(" {}", hex(self.rest)), Style::Light);
-                message += &self.separator();
-            }
+            packet.data = self.rest.to_vec();
             self.rest = next_packets;
         }
 
-        Ok(message)
+        Ok(packet)
     }
 
     /// Read the length of a variable length packet and keep only its body.
-    /// The returned bytes are the next packets.
-    fn split_variable_length(&mut self, message: &mut String) -> Result<&'a [u8]> {
+    /// It returns the length and the next packets.
+    fn split_variable_length(&mut self) -> Result<(u16, &'a [u8])> {
         if self.rest.len() < 2 {
             return error("The variable length packet has no length.");
         }
 
         let length_bytes = self.take(2);
-        let length = usize::from(u16::from_le_bytes([length_bytes[0], length_bytes[1]]));
-        let body_size = length
+        let length = u16::from_le_bytes([length_bytes[0], length_bytes[1]]);
+        let body_size = usize::from(length)
             .checked_sub(HEADER_SIZE)
             .filter(|size| *size <= self.rest.len());
         let Some(body_size) = body_size else {
@@ -441,11 +439,8 @@ impl<'a> Game<'a> {
 
         let (body, next_packets) = self.rest.split_at(body_size);
         self.rest = body;
-        *message += &self.text_format(" Length", Style::Bold);
-        *message += &self.text_format(&format!(" {length}"), Style::Light);
-        *message += &self.separator();
 
-        Ok(next_packets)
+        Ok((length, next_packets))
     }
 
     /// The format of each struct. A struct with `size: rest` takes the bytes
@@ -501,16 +496,9 @@ impl<'a> Game<'a> {
         )
     }
 
-    fn struct_name(&self, field: &Value) -> String {
-        match field.get("name").filter(|name| name.truthy()) {
-            Some(name) => self.text_format(&format!(" {name}"), Style::Bold),
-            None => String::new(),
-        }
-    }
-
-    /// Show the values of the structs. The last struct can be a `repeat`
+    /// Read the values of the structs. The last struct can be a `repeat`
     /// struct, whose structs are read until the end of the body.
-    fn convert_structs(&mut self, structs: &'a [Value]) -> Result<String> {
+    fn convert_structs(&mut self, structs: &'a [Value]) -> Result<Vec<Field>> {
         let (structs, repeat) = match structs.split_last() {
             Some((last, others)) if is_repeat(last) => (others, Some(last)),
             _ => (structs, None),
@@ -523,28 +511,32 @@ impl<'a> Game<'a> {
         self.need_data("The structs need", structs_size)?;
         let data = self.take(structs_size);
 
-        let mut message = String::new();
+        let mut fields = Vec::with_capacity(structs.len() + 1);
         let mut offset = 0;
         for (field, format) in structs.iter().zip(&formats) {
             let values = unpack(format, &data[offset..]);
             offset += format.size;
-            message += &self.struct_name(field);
-            let texts = values
+            let items = values
                 .into_iter()
-                .map(|value| self.format_value(field, value).map(|value| value.py_str()))
+                .map(|raw| {
+                    let value = self.format_value(field, raw.clone())?;
+                    Ok(Item { raw, value })
+                })
                 .collect::<Result<Vec<_>>>()?;
-            message += &self.text_format(&format!(" {}", texts.join(", ")), Style::Light);
-            message += &self.separator();
+            fields.push(Field {
+                name: field_name(field),
+                content: Content::Values(items),
+            });
         }
 
         if let Some(repeat) = repeat {
-            message += &self.convert_repeat(repeat, structs.len() + 1)?;
+            fields.push(self.convert_repeat(repeat, structs.len() + 1)?);
         }
 
-        Ok(message)
+        Ok(fields)
     }
 
-    fn convert_repeat(&mut self, repeat: &'a Value, number: usize) -> Result<String> {
+    fn convert_repeat(&mut self, repeat: &'a Value, number: usize) -> Result<Field> {
         let label = struct_label(repeat, number);
         let items = struct_list(repeat.get("structs"));
         if items.is_empty() {
@@ -562,15 +554,13 @@ impl<'a> Game<'a> {
         }
         let count = self.rest.len() / item_size;
 
-        let mut message = self.struct_name(repeat);
-        message += &self.text_format(&format!(" {count}"), Style::Light);
-        message += &self.separator();
-        for item in 1..=count {
-            message += &self.text_format(&format!(" #{item}"), Style::Bold);
-            message += &self.convert_structs(items)?;
-        }
-
-        Ok(message)
+        let rows = (0..count)
+            .map(|_| self.convert_structs(items))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Field {
+            name: field_name(repeat),
+            content: Content::Repeat(rows),
+        })
     }
 
     /// Apply the `reference` and the `output` options of the struct to a value.
@@ -626,6 +616,104 @@ mod tests {
         assert_eq!(zero_fill(&Value::Str("0x1f".into()), 6).py_str(), "0x001f");
         assert_eq!(zero_fill(&Value::Str("-0x1f".into()), 6).py_str(), "-0x01f");
         assert_eq!(zero_fill(&Value::Str("abc".into()), 2).py_str(), "abc");
+    }
+
+    const SETTINGS: &str = "
+Game:
+  host:
+    actions:
+      0x0001:
+        title: Items
+        variable_length: Yes
+        structs:
+          - name: Kind
+            type: unsigned char
+            reference:
+              1: Sword
+          - name: Item
+            type: repeat
+            size: rest
+            structs:
+              - name: Amount
+                type: unsigned short
+                output:
+                  type: hex
+  node:
+    display_message: No
+";
+
+    fn settings() -> Settings {
+        Settings::from_value(
+            "/nonexistent/settings.yml",
+            crate::yaml::load(SETTINGS).unwrap(),
+        )
+    }
+
+    #[test]
+    fn packets_are_structured_events() {
+        let parsed = parse_packets(&settings(), true, &[1, 0, 10, 0, 1, 2, 0, 3, 0, 7, 0, 0]);
+        assert!(parsed.error.is_none());
+        let [Event::Packet(packet), Event::Unknown(unknown)] = parsed.events.as_slice() else {
+            panic!("a packet and an unknown packet: {:?}", parsed.events);
+        };
+        assert_eq!((packet.id, packet.title.as_str()), (1, "Items"));
+        assert_eq!(
+            (packet.length, packet.data.as_slice()),
+            (Some(10), &[7][..])
+        );
+        assert!(packet.from_host && packet.display);
+
+        let [kind, item] = packet.fields.as_slice() else {
+            panic!("two fields: {:?}", packet.fields);
+        };
+        let Content::Values(items) = &kind.content else {
+            panic!("the values of `Kind`");
+        };
+        assert_eq!(kind.name.as_deref(), Some("Kind"));
+        assert_eq!(
+            (items[0].raw.py_str(), items[0].value.py_str()),
+            ("1".into(), "Sword".into())
+        );
+        let Content::Repeat(rows) = &item.content else {
+            panic!("the rows of `Item`");
+        };
+        let amounts: Vec<(String, String)> = rows
+            .iter()
+            .map(|row| match &row[0].content {
+                Content::Values(items) => (items[0].raw.py_str(), items[0].value.py_str()),
+                Content::Repeat(_) => panic!("a value"),
+            })
+            .collect();
+        assert_eq!(
+            amounts,
+            [("2".into(), "0x2".into()), ("3".into(), "0x3".into())]
+        );
+
+        assert_eq!(unknown.id, 0);
+        assert!(unknown.data.is_empty() && unknown.display);
+    }
+
+    #[test]
+    fn hidden_packets_are_events_too() {
+        let parsed = parse_packets(&settings(), false, &[5, 0, 1]);
+        let [Event::Unknown(unknown)] = parsed.events.as_slice() else {
+            panic!("an unknown packet: {:?}", parsed.events);
+        };
+        assert_eq!((unknown.id, unknown.data.as_slice()), (5, &[1][..]));
+        assert!(!unknown.display && !unknown.from_host);
+    }
+
+    #[test]
+    fn an_error_keeps_the_packets_before_it() {
+        let parsed = parse_packets(&settings(), true, &[1, 0, 5, 0, 1, 1, 0, 2, 0, 9]);
+        let error = parsed.error.expect("an error");
+        assert_eq!(parsed.events.len(), 1);
+        assert!(error.from_host);
+        assert_eq!(error.rest, [9]);
+        assert_eq!(
+            error.message,
+            "The packet length (2) does not match the data (5 bytes)."
+        );
     }
 
     #[test]
