@@ -8,9 +8,10 @@ use serde_json::{Map as JsonMap, Number, Value as Json, json};
 use crate::packet::{Content, Event, Field, ParseError};
 use crate::value::{Value, hex};
 
-/// The JSON line of an event, without the end of line.
+/// The JSON line of an event, without the end of line. An injected packet,
+/// sent by the proxy, has `"injected": true` at the end.
 #[must_use]
-pub fn event_line(event: &Event, time: &str) -> String {
+pub fn event_line(event: &Event, time: &str, injected: bool) -> String {
     let object = match event {
         Event::Packet(packet) => {
             let mut object = JsonMap::new();
@@ -37,21 +38,29 @@ pub fn event_line(event: &Event, time: &str) -> String {
             "raw": hex(&unknown.raw),
         }),
     };
-    object.to_string()
+    finish(object, injected)
 }
 
-/// The JSON line of a parse error, without the end of line.
+/// The JSON line of a parse error, without the end of line. The error of
+/// an injected packet has `"injected": true` at the end.
 #[must_use]
-pub fn error_line(error: &ParseError, time: &str) -> String {
-    json!({
+pub fn error_line(error: &ParseError, time: &str, injected: bool) -> String {
+    let object = json!({
         "time": time,
         "type": "error",
         "side": side(error.from_host),
         "message": error.message,
         "raw": hex(&error.raw),
         "rest": hex(&error.rest),
-    })
-    .to_string()
+    });
+    finish(object, injected)
+}
+
+fn finish(mut object: Json, injected: bool) -> String {
+    if injected && let Json::Object(map) = &mut object {
+        map.insert("injected".into(), json!(true));
+    }
+    object.to_string()
 }
 
 fn side(from_host: bool) -> &'static str {
@@ -137,7 +146,7 @@ mod tests {
             data: vec![7],
             display: true,
         };
-        let line = event_line(&Event::Packet(packet), "now");
+        let line = event_line(&Event::Packet(packet), "now", false);
         assert!(line.starts_with(r#"{"time":"now","type":"packet","side":"host","id":127,"#));
         assert_eq!(
             serde_json::from_str::<Json>(&line).unwrap(),
@@ -162,7 +171,7 @@ mod tests {
             display: true,
         });
         assert_eq!(
-            event_line(&unknown, "t"),
+            event_line(&unknown, "t", false),
             r#"{"time":"t","type":"unknown","side":"node","id":5,"data":"01","raw":"050001"}"#
         );
 
@@ -173,8 +182,16 @@ mod tests {
             rest: vec![],
         };
         assert_eq!(
-            error_line(&error, "t"),
+            error_line(&error, "t", false),
             r#"{"time":"t","type":"error","side":"host","message":"Bad.","raw":"0100","rest":""}"#
+        );
+        assert_eq!(
+            error_line(&error, "t", true),
+            r#"{"time":"t","type":"error","side":"host","message":"Bad.","raw":"0100","rest":"","injected":true}"#
+        );
+        assert_eq!(
+            event_line(&unknown, "t", true),
+            r#"{"time":"t","type":"unknown","side":"node","id":5,"data":"01","raw":"050001","injected":true}"#
         );
     }
 

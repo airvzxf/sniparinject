@@ -168,6 +168,11 @@ Inject:
 
 A packet is sent between two game packets, never in the middle of one.
 
+A Rust program can inject packets too: `Proxy::injector(name)` gives an
+`Injector`, and `Injector::send(side, payload)` sends `Payload::Raw(bytes)`
+or `Payload::Packet { id, values }` to the newest connection while
+`Proxy::serve` runs.
+
 ### Example
 
 This example is for the game `Mana Plus`.
@@ -249,6 +254,7 @@ the proxy also writes there the packets it injects. Like the rest of the setting
 the `fields` with their `name`, the `raw` values read from the bytes and the
 `value`s as they are printed. A `repeat` struct gives its `items`, and bytes
 are hexadecimal text. As `log_file`, it keeps the lines that the filters hide.
+The packets that the proxy injects end with `"injected": true`.
 
 ```yaml
 Display:
