@@ -5,6 +5,7 @@
 //! in `tests/corpus/`, recorded with the Python version, checks that the
 //! parser still gives the same output, character by character.
 
+pub mod control;
 pub mod display;
 pub mod game;
 pub mod inject;

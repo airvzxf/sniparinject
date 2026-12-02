@@ -28,7 +28,7 @@ pub enum Side {
 }
 
 impl Side {
-    fn from_value(value: Option<&Value>) -> Option<Self> {
+    pub(crate) fn from_value(value: Option<&Value>) -> Option<Self> {
         match value {
             Some(Value::Str(side)) if side == "node" => Some(Self::Node),
             Some(Value::Str(side)) if side == "host" => Some(Self::Host),
@@ -214,7 +214,7 @@ fn build_injection(
 }
 
 /// Read hexadecimal bytes, with spaces between the bytes, for example `7e 00`.
-fn parse_raw(name: &str, raw: &Value) -> Result<Vec<u8>, String> {
+pub(crate) fn parse_raw(name: &str, raw: &Value) -> Result<Vec<u8>, String> {
     let fail = || format!("{name}.raw `{raw}` must be hexadecimal bytes, for example 7e 00.");
     let Value::Str(text) = raw else {
         return Err(fail());
@@ -240,7 +240,7 @@ fn parse_raw(name: &str, raw: &Value) -> Result<Vec<u8>, String> {
 /// Pack the id and the values of a packet with the structs of its action.
 /// The id is two bytes in little endian; a variable length action adds the
 /// total length of the packet after the id.
-fn pack(
+pub(crate) fn pack(
     settings: &Map,
     name: &str,
     side: Side,

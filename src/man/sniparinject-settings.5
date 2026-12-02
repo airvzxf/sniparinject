@@ -11,6 +11,7 @@ Server:
   port: \fInumber\fP
 Proxy:
   listen: \fIaddress\fP:\fIport\fP
+  control: \fIaddress\fP:\fIport\fP | unix:\fIpath\fP
 Inject:
   device: \fIinput device\fP
   keys:
@@ -151,6 +152,49 @@ a port alone, or
 .BI : port\fR,\fP
 listens on
 .BR 127.0.0.1 .
+.TP
+.BI control: " address" : port " \fR|\fP unix:" path
+Where other programs drive the proxy, over TCP, with the same forms as
+.BR listen ,
+or over a Unix socket; a relative
+.I path
+is relative to the settings file, and a socket left by an earlier run is
+replaced.
+There is no control without it.
+Each client sends one JSON object per line to inject a packet, with the
+.B side
+and the
+.B raw
+or
+.B packet
+and
+.B values
+of an
+.B Inject
+key, for example
+.B "{\(dqside\(dq: \(dqnode\(dq, \(dqpacket\(dq: 125, \(dqvalues\(dq: []}"
+or
+.BR "{\(dqside\(dq: \(dqhost\(dq, \(dqraw\(dq: \(dq7d 00\(dq}" .
+The packet goes to the newest connection.
+Each client also gets every packet that goes through the proxy as one
+line of the
+.B json_file
+format of the
+.B Display
+section.
+A command that can not be read is reported on the error output and
+answered with a line of
+.BR "\(dqtype\(dq: \(dqrejected\(dq" ,
+its
+.B message
+and the
+.BR command .
+Anyone who reaches the control can inject packets: keep it on
+.B 127.0.0.1
+or a Unix socket.
+Both the proxy and
+.B \-\-check
+warn when it listens on another address.
 .PP
 The game must connect to the proxy instead of the server.
 When the game takes the server address from another server, for example
@@ -632,7 +676,11 @@ is not a path,
 .B Proxy
 has a
 .B listen
-that is not an address and a port,
+that is not an address and a port, or a
+.B control
+that is neither an address and a port nor
+.B unix:
+and a path,
 .B Inject
 has no
 .B Proxy

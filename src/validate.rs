@@ -4,8 +4,12 @@
 //! All the problems are collected, so one run shows every mistake in the
 //! file. Unknown keys are allowed, for example YAML anchors.
 
+use std::net::IpAddr;
+use std::path::PathBuf;
+
 use fancy_regex::Regex;
 
+use crate::control::ControlAddress;
 use crate::inject::{build_injections, key_codes, parse_keys};
 use crate::structs::{REPEAT_TYPE, REST_SIZE, StructType};
 use crate::value::{EMPTY_MAP, Map, Value};
@@ -79,20 +83,76 @@ pub fn validate_settings(settings: &Value) -> Result<(), String> {
 ///
 /// The value is not an address and a port from 1 to 65535.
 pub fn parse_listen(listen: Option<&Value>) -> Result<(String, u16), String> {
-    let listen = match listen {
-        None | Some(Value::None) => {
-            return Ok((DEFAULT_LISTEN.0.to_owned(), DEFAULT_LISTEN.1));
-        }
-        Some(listen) => listen,
-    };
+    match listen {
+        None | Some(Value::None) => Ok((DEFAULT_LISTEN.0.to_owned(), DEFAULT_LISTEN.1)),
+        Some(listen) => parse_address("Proxy.listen", listen),
+    }
+}
 
-    let error =
-        || format!("Proxy.listen `{listen}` must be `address:port` with a port from 1 to 65535.");
-    if matches!(listen, Value::Bool(_)) {
+/// Read where the proxy takes the commands of other programs:
+/// `address:port`, `:port` or a port number for TCP, with `127.0.0.1` when
+/// the address is missing, or `unix:` and the path of a Unix socket.
+/// Nothing means no control.
+///
+/// # Errors
+///
+/// The value is neither an address and a port nor `unix:` and a path.
+pub fn parse_control(control: Option<&Value>) -> Result<Option<ControlAddress>, String> {
+    let control = match control {
+        None | Some(Value::None) => return Ok(None),
+        Some(control) => control,
+    };
+    if let Value::Str(text) = control
+        && let Some(path) = text.strip_prefix("unix:")
+    {
+        if path.trim().is_empty() {
+            return Err(format!(
+                "Proxy.control `{control}` needs the path of the socket after `unix:`."
+            ));
+        }
+        return Ok(Some(ControlAddress::Unix(PathBuf::from(path))));
+    }
+    let (host, port) = parse_address("Proxy.control", control).map_err(|_| {
+        format!(
+            "Proxy.control `{control}` must be `address:port` with a port from 1 to 65535, or `unix:` and a path."
+        )
+    })?;
+    Ok(Some(ControlAddress::Tcp(host, port)))
+}
+
+/// The warning about the `Proxy.control` of the settings, if it takes
+/// commands from other computers: whoever reaches it can inject packets.
+#[must_use]
+pub fn control_warning(settings: &Value) -> Option<String> {
+    let control = settings
+        .as_map()
+        .get_str("Proxy")?
+        .as_map()
+        .get_str("control");
+    match parse_control(control) {
+        Ok(Some(ControlAddress::Tcp(host, port))) if !is_loopback(&host) => Some(format!(
+            "Warning: Proxy.control listens on {host}:{port}, outside this computer: \
+             anyone who reaches it can inject packets."
+        )),
+        _ => None,
+    }
+}
+
+/// The address only takes connections from this computer.
+fn is_loopback(host: &str) -> bool {
+    host.eq_ignore_ascii_case("localhost")
+        || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+/// Read `address:port`, `:port` or a port number. The address is
+/// `127.0.0.1` when it is missing.
+fn parse_address(key: &str, value: &Value) -> Result<(String, u16), String> {
+    let error = || format!("{key} `{value}` must be `address:port` with a port from 1 to 65535.");
+    if matches!(value, Value::Bool(_)) {
         return Err(error());
     }
 
-    let text = listen.py_str();
+    let text = value.py_str();
     let (host, port) = text.rsplit_once(':').unwrap_or(("", &text));
     let port = port.trim();
     if port.is_empty() || !port.chars().all(|c| c.is_ascii_digit()) {
@@ -126,6 +186,9 @@ fn check_proxy(settings: &Map, server: &Map, problems: &mut Vec<String>) {
     };
 
     if let Err(error) = parse_listen(proxy.get_str("listen")) {
+        problems.push(error);
+    }
+    if let Err(error) = parse_control(proxy.get_str("control")) {
         problems.push(error);
     }
     for key in ["ip", "port"] {
@@ -770,5 +833,49 @@ Game:
         for text in ["true", "0", "65536", "host", "'host:'", "'host:port'"] {
             assert!(listen(text).is_err(), "{text}");
         }
+    }
+
+    #[test]
+    fn control_addresses() {
+        let control = |text: &str| parse_control(Some(&yaml::load(text).expect("valid YAML")));
+        assert_eq!(parse_control(None), Ok(None));
+        assert_eq!(control("~"), Ok(None));
+        assert_eq!(
+            control("7777"),
+            Ok(Some(ControlAddress::Tcp("127.0.0.1".into(), 7777)))
+        );
+        assert_eq!(
+            control("'0.0.0.0:7777'"),
+            Ok(Some(ControlAddress::Tcp("0.0.0.0".into(), 7777)))
+        );
+        assert_eq!(
+            control("unix:control.sock"),
+            Ok(Some(ControlAddress::Unix("control.sock".into())))
+        );
+        assert_eq!(
+            control("'unix: '"),
+            Err("Proxy.control `unix: ` needs the path of the socket after `unix:`.".to_owned())
+        );
+        assert_eq!(
+            control("yes"),
+            Err("Proxy.control `True` must be `address:port` with a port from 1 to 65535, or `unix:` and a path.".to_owned())
+        );
+    }
+
+    #[test]
+    fn control_outside_this_computer_is_warned() {
+        let warning = |control: &str| {
+            control_warning(&yaml::load(&format!("Proxy: {{control: '{control}'}}")).unwrap())
+        };
+        for control in ["7777", "localhost:7777", "[::1]:7777", "unix:/run/s.sock"] {
+            assert_eq!(warning(control), None, "{control}");
+        }
+        assert_eq!(
+            warning("0.0.0.0:7777").as_deref(),
+            Some(
+                "Warning: Proxy.control listens on 0.0.0.0:7777, outside this computer: \
+                 anyone who reaches it can inject packets."
+            )
+        );
     }
 }
