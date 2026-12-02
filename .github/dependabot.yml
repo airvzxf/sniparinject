@@ -14,17 +14,6 @@ updates:
       prefix: "ci"
     labels: ["dependencies", "ci"]
 
-  - package-ecosystem: "pip"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-    groups:
-      python:
-        patterns: ["*"]
-    commit-message:
-      prefix: "build"
-    labels: ["dependencies"]
-
   - package-ecosystem: "cargo"
     directory: "/"
     schedule:

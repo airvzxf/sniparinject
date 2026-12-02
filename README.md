@@ -1,10 +1,8 @@
 # SniParInject
 
-> **SniParInject moved to Rust.** 1.6.0 is the last release of the Python
-> package on PyPI, and no more releases will come here. From 2.0.0 it is one
-> Rust program: install it with `cargo install sniparinject`, or download the
-> static Linux executable from the [releases][releases]. The settings files
-> stay the same.
+> **SniParInject is written in Rust from 2.0.0.** The Python package ended
+> with 1.6.0 on [PyPI][pypi], and no more releases will come there. The
+> settings files stay the same.
 
 It is the abbreviation of these three word: Sniffer, Parser and Inject.
 Intercept and read the network packets to find information about the game, but
@@ -16,75 +14,45 @@ what is done and what is coming.
 
 ## Run it
 
-### Locally
-
-For more information go to the [package's page in PyPi][pypi].
-
-Install the package.
-
-```bash
-python3 -m pip install sniparinject
-```
-
 ### Executable
 
-Every [release][releases] has a stand-alone ELF64 executable for Linux x86-64,
-`sniparinject-<version>-linux-x86_64`, with its SHA-256 checksum. It doesn't
-need Python. It is built on the latest Ubuntu, so it needs a glibc at least as
-new as that one.
+Every [release][releases] has a static executable for Linux x86-64,
+`sniparinject-<version>-linux-x86_64`, with its SHA-256 checksum. It has no
+dependencies: libpcap and the C library are inside.
 
 ```bash
-sha256sum --check sniparinject-1.6.0-linux-x86_64.sha256
-chmod +x sniparinject-1.6.0-linux-x86_64
-./sniparinject-1.6.0-linux-x86_64 --version
+sha256sum --check sniparinject-2.0.0-linux-x86_64.sha256
+chmod +x sniparinject-2.0.0-linux-x86_64
+./sniparinject-2.0.0-linux-x86_64 --version
 ```
 
-To build it from the source, run `./script/executable-build.bash`: it writes
-`dist/executable/sniparinject`.
+To build it from the source, run `./script/build-static.bash` (it needs Docker
+or Podman): it writes `dist/sniparinject-<version>-linux-x86_64`, and
+`./script/check-static.bash` checks it.
+
+### Cargo
+
+Install it from crates.io with [Rust][rust] 1.85 or newer. It needs libpcap
+(`libpcap-dev` in Debian and Ubuntu, `libpcap` in Arch Linux).
+
+```bash
+cargo install --locked sniparinject
+```
 
 ### As a developer
-
-The only two special Python's packages that you need are `scapy` and
-`PyYAML`, the suggested version of `Python` is `>= 3.11`. Follow the commands to
-set up and install this package.
 
 ```bash
 git clone https://github.com/airvzxf/sniparinject.git
 cd sniparinject || exit 123
-./script/setup-dev.bash
-```
-
-After this setup, it could be easy to activate the vEnv and start to work.
-
-```bash
-# Inside of the GitHub cloned directory.
-source ./venv/bin/activate
-cd src/sniparinject || exit 123
-# Make modification to the source code files.
-# Run your changes.
-# Finally deactivate the vEnv.
-deactivate
+cargo build
+cargo test
+cargo clippy --all-targets -- -D warnings
+cargo run -- --check settings.yml
 ```
 
 ## Usage
 
-The most basic setup is the settings file and the command `sniparinject`
-(also `python3 -m sniparinject`), or one Python file that uses the package.
-
-`main.py`
-
-```python
-#!/usr/bin/env python3
-# -*- coding: UTF-8 -*-
-"""
-The most basic example of SniParInject.
-"""
-from sniparinject.network_sniffer import NetworkSniffer
-
-if __name__ == '__main__':
-    SETTINGS_PATH = 'settings.yml'
-    NetworkSniffer(SETTINGS_PATH).start()
-```
+The most basic setup is the settings file and the command `sniparinject`.
 
 `settings.yml`
 
@@ -143,9 +111,8 @@ check the column `NAME` to review the connection
 Execute the application:
 
 ```bash
-# Execute with root permissions the command, or the main script.
+# Sniffing a network interface needs root permissions.
 sudo sniparinject settings.yml
-sudo python3 main.py
 ```
 
 Reading a capture file (`Network.offline`) does not need root. The command
@@ -365,30 +332,26 @@ Game:
 ---
 
 What are the structs? It is the way that it will parse the data. Basically,
-split the raw data based on the Python Structs which are C Types. They are
-well-known as an integer, char, long, float, etc. You will find information in
-the official web page [Python Structs][structs]. In the game the function which
-contains this map is `STRUCT_TYPES` in `./core/structs.py`.
+split the raw data in C types: integer, char, long, float, etc. The names are
+the ones of the [Python struct module][structs], and every value is little
+endian.
 
-```python
-# 'ID': ('Python struct symbol', Size in bytes)
-STRUCT_TYPES = {
-    'char': ('c', 1),
-    'signed char': ('b', 1),
-    'unsigned char': ('B', 1),
-    'bool': ('?', 1),
-    'short': ('h', 2),
-    'unsigned short': ('H', 2),
-    'int': ('i', 4),
-    'unsigned int': ('I', 4),
-    'long': ('q', 8),
-    'unsigned long': ('Q', 8),
-    'half precision': ('e', 2),
-    'float': ('f', 4),
-    'double': ('d', 8),
-    'chars': ('s', 1),
-}
-```
+| `type` | Python struct symbol | Size in bytes |
+|--------|----------------------|---------------|
+| `char` | `c` | 1 |
+| `signed char` | `b` | 1 |
+| `unsigned char` | `B` | 1 |
+| `bool` | `?` | 1 |
+| `short` | `h` | 2 |
+| `unsigned short` | `H` | 2 |
+| `int` | `i` | 4 |
+| `unsigned int` | `I` | 4 |
+| `long` | `q` | 8 |
+| `unsigned long` | `Q` | 8 |
+| `half precision` | `e` | 2 |
+| `float` | `f` | 4 |
+| `double` | `d` | 8 |
+| `chars` | `s` | 1, or its `size` |
 
 ---
 
@@ -679,6 +642,8 @@ Enjoy!
 [pypi]: https://pypi.org/project/sniparinject/
 
 [releases]: https://github.com/airvzxf/sniparinject/releases
+
+[rust]: https://www.rust-lang.org/tools/install
 
 [todo]: https://github.com/airvzxf/sniparinject/blob/main/TODO.md
 

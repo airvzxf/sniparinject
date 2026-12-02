@@ -49,27 +49,26 @@ This section is coming soon.
 
 ### Local
 
-The only two special Python's packages that you need are `scapy` and
-`PyYAML`, the suggested version of `Python` is `>= 3.11`. Follow the commands to
-set up and install this package.
+You need [Rust][rust] 1.85 or newer and libpcap (`libpcap-dev` in Debian and
+Ubuntu, `libpcap` in Arch Linux).
 
 ```bash
 git clone https://github.com/airvzxf/sniparinject.git
 cd sniparinject || exit 123
-./script/setup-dev.bash
+cargo build
 ```
 
-After this setup, it could be easy to activate the vEnv and start to work.
+Before a pull request, run the same checks as the CI:
 
 ```bash
-# Inside of the GitHub cloned directory.
-source ./venv/bin/activate
-cd src/sniparinject || exit 123
-# Make modification to the source code files.
-# Run your changes.
-# Finally deactivate the vEnv.
-deactivate
+cargo fmt --all --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
+./script/qa-man.bash
 ```
+
+`tests/corpus/` holds the output that the Python version recorded for 691
+parser inputs; read its `README.md` before changing the parser output.
 
 [new-issue]: https://github.com/airvzxf/bose-connect-app-linux/issues/new
 
@@ -80,5 +79,7 @@ deactivate
 [contribute-github]: https://docs.github.com/en/github/collaborating-with-pull-requests
 
 [read-me]: ../README.md
+
+[rust]: https://www.rust-lang.org/tools/install
 
 [to-do]: ../TODO.md

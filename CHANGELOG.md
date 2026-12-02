@@ -6,6 +6,19 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- SniParInject is a Rust program. The settings files, the command line and
+  the output stay the same; the reference corpus of 691 parser cases that the
+  Python version recorded checks it.
+- The release executable is static (musl, with libpcap inside), so it no
+  longer depends on the glibc of the system.
+- The releases publish the crate on crates.io instead of the package on PyPI.
+
+### Removed
+
+- The Python package and its development scripts.
+
 ## [1.6.0] - 2026-12-01
 
 ### Deprecated

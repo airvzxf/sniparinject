@@ -1,10 +1,9 @@
 //! Sniff, parse and inject the packets of a network game, with the protocol
 //! of the game described in a YAML file.
 //!
-//! This crate is the Rust version of the Python package in
-//! `src/sniparinject/`. Both live together until the Rust version does the
-//! same; the reference corpus in `test/corpus/` checks that the parsers give
-//! the same output.
+//! It replaces the Python package that ended with 1.6.0. The reference corpus
+//! in `tests/corpus/`, recorded with the Python version, checks that the
+//! parser still gives the same output, character by character.
 
 pub mod display;
 pub mod game;

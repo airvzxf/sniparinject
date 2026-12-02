@@ -1,5 +1,9 @@
-//! Read the capture files of `test/data` with the sniffer and compare the
+//! Read the capture files of `tests/data` with the sniffer and compare the
 //! output with the one of the Python version.
+//!
+//! `tests/data/sniffer/reassembly.pcap` holds split, out of order and
+//! retransmitted segments, a packet of another host, an unknown packet id, a
+//! FIN, a RST and a new connection.
 
 use std::fs;
 use std::path::Path;
@@ -25,10 +29,10 @@ fn sniff(folder: &str) -> (String, String) {
 
 #[test]
 fn reassembles_the_tcp_segments_as_the_python_version() {
-    let (stdout, stderr) = sniff("test/data/sniffer");
+    let (stdout, stderr) = sniff("tests/data/sniffer");
 
     let expected = fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("test/data/sniffer/expected.txt"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/sniffer/expected.txt"),
     )
     .expect("the Python output");
     assert_eq!(stdout, expected);
@@ -37,7 +41,7 @@ fn reassembles_the_tcp_segments_as_the_python_version() {
 
 #[test]
 fn reads_the_capture_of_the_executable_check() {
-    let (stdout, stderr) = sniff("test/data/executable");
+    let (stdout, stderr) = sniff("tests/data/executable");
 
     assert_eq!(stdout.lines().count(), 2);
     assert!(stdout.contains("Scenario change"));

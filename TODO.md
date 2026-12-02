@@ -23,6 +23,8 @@
 - [x] Core module. Extractions and refactors.
     - [x] Create a Python packages (https://pypi.org/) for the `core` module.
         - [x] Name of the project: `SniParInject` = Sniffer, Parser and Inject.
+- [x] Port it to Rust: one program in crates.io and a static executable,
+  with the same settings files (2.0.0).
 
 ## Feature
 

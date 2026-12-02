@@ -1,5 +1,5 @@
 //! The reference corpus: the parser must give, character by character, the
-//! output that the Python version recorded in `test/corpus/expected.jsonl`.
+//! output that the Python version recorded in `tests/corpus/expected.jsonl`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -8,7 +8,7 @@ use fancy_regex::Regex;
 use serde_json::Value as Json;
 use sniparinject::{Output, Settings, complete_length, parse};
 
-const CORPUS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/test/corpus");
+const CORPUS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/corpus");
 
 fn read_jsonl(name: &str) -> Vec<Json> {
     let text = fs::read_to_string(Path::new(CORPUS).join(name)).expect("the corpus file");

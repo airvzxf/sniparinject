@@ -7,8 +7,7 @@ description = "Sniff, parse and inject the packets of a network game, with the p
 license-file = "LICENSE"
 repository = "https://github.com/airvzxf/sniparinject"
 readme = "README.md"
-publish = false
-include = ["/src/*.rs", "/LICENSE", "/README.md", "/Cargo.toml"]
+include = ["/src/*.rs", "/src/man/*", "/LICENSE", "/README.md", "/Cargo.toml"]
 
 [dependencies]
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
