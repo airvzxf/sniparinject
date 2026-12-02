@@ -112,6 +112,29 @@ pub fn build_injections(settings: &Map) -> Result<Vec<Injection>, Vec<String>> {
     }
 }
 
+/// Pack a packet of the `Game.<side>.actions` settings from its id and the
+/// values of its structs, one value for each struct, as the `values` of an
+/// `Inject` key.
+///
+/// # Errors
+///
+/// The id is not an action of the side, or the values do not fit its
+/// structs.
+pub fn pack_packet(
+    settings: &Map,
+    side: Side,
+    id: u16,
+    values: &[Value],
+) -> Result<Vec<u8>, String> {
+    pack(
+        settings,
+        "Injector",
+        side,
+        &Value::Int(id.into()),
+        Some(&Value::List(values.to_vec())),
+    )
+}
+
 /// Split a key combination into its key names, in lower case. The last
 /// name is the key that sends the packet, the others are held down.
 ///

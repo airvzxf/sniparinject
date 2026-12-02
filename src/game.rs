@@ -43,7 +43,7 @@ pub fn parse(settings: &Settings, is_host: bool, data: &[u8], output: &mut Outpu
     if let Some(error) = &parsed.error {
         let _ = writeln!(output.stderr, "{}", error_lines(error));
     }
-    write_json(settings, &parsed, output);
+    write_json(settings, &parsed, false, output);
 }
 
 /// Read the packets of the game data as structured events.

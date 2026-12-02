@@ -88,7 +88,8 @@ pub fn show(settings: &Settings, message: &str, output: &mut Output<'_>) {
 /// Append the events of a parse to the JSON file of the `Display` settings,
 /// if any: one JSON object per line. As in the log file, the filters do not
 /// hide any event, but the packets hidden by `display_message` are left out.
-pub fn write_json(settings: &Settings, parsed: &Parsed, output: &mut Output<'_>) {
+/// `injected` marks the packets that the proxy injected.
+pub fn write_json(settings: &Settings, parsed: &Parsed, injected: bool, output: &mut Output<'_>) {
     let display = settings.section("Display").unwrap_or(&Value::None).as_map();
     let Some(json_file) = display.get_str("json_file").filter(|value| value.truthy()) else {
         return;
@@ -97,10 +98,10 @@ pub fn write_json(settings: &Settings, parsed: &Parsed, output: &mut Output<'_>)
     let time = now();
     let mut text = String::new();
     for event in parsed.events.iter().filter(|event| event.display()) {
-        let _ = writeln!(text, "{}", event_line(event, &time));
+        let _ = writeln!(text, "{}", event_line(event, &time, injected));
     }
     if let Some(error) = &parsed.error {
-        let _ = writeln!(text, "{}", error_line(error, &time));
+        let _ = writeln!(text, "{}", error_line(error, &time, injected));
     }
     if !text.is_empty() {
         let path = settings.resolve_path(&json_file.py_str());

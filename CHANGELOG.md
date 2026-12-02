@@ -6,6 +6,14 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- The proxy takes packets to inject from a Rust program: `Proxy::injector`
+  gives an `Injector` that sends raw bytes or an action with its values,
+  packed with the settings of the moment, to the newest connection.
+- The proxy writes the packets it injects to `Display.json_file`, marked
+  with `"injected": true`.
+
 ## [2.1.0] - 2026-12-02
 
 ### Added

@@ -1,6 +1,7 @@
 //! Stand between the game client and the server: forward the bytes both
 //! ways, print the game packets, and inject the packets of the `Inject`
-//! settings when their keys are pressed.
+//! settings when their keys are pressed, or the packets that an [`Injector`]
+//! sends.
 
 use std::fmt::Write as _;
 use std::mem;
@@ -10,9 +11,9 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
-use crate::display::{Console, reason, report};
-use crate::game::{complete_length, parse};
-use crate::inject::{Injection, Side, build_injections};
+use crate::display::{Console, reason, report, write_json};
+use crate::game::{complete_length, parse, parse_packets};
+use crate::inject::{Injection, Side, build_injections, pack_packet};
 use crate::keyboard::{self, Combinations, KeyEvent};
 use crate::settings::{LiveSettings, Settings};
 use crate::sniffer::parse_port;
@@ -29,6 +30,59 @@ pub struct Proxy {
     server: (String, u16),
     injections: Vec<Injection>,
     device: Option<PathBuf>,
+    requests: UnboundedSender<Request>,
+    received: UnboundedReceiver<Request>,
+}
+
+/// A packet for the proxy to inject.
+#[derive(Clone, Debug)]
+pub enum Payload {
+    /// The bytes of the packet, as they are.
+    Raw(Vec<u8>),
+    /// An action of `Game.<side>.actions`, packed with the values of its
+    /// structs as the `Inject` keys do, with the settings of the moment.
+    Packet {
+        /// The id of the action.
+        id: u16,
+        /// One value for each struct of the action.
+        values: Vec<Value>,
+    },
+}
+
+/// Sends packets to the newest connection of a proxy, from any task or
+/// thread, while the proxy serves. The console reports each packet as it
+/// reports the packets of the `Inject` keys, with the name of the injector
+/// in place of the keys.
+#[derive(Clone, Debug)]
+pub struct Injector {
+    name: String,
+    requests: UnboundedSender<Request>,
+}
+
+impl Injector {
+    /// Send a packet: a `node` packet goes to the server, as if the client
+    /// sent it; a `host` packet goes to the client, as if the server sent it.
+    ///
+    /// # Errors
+    ///
+    /// The proxy has stopped.
+    pub fn send(&self, side: Side, payload: Payload) -> Result<(), String> {
+        self.requests
+            .send(Request {
+                source: self.name.clone(),
+                side,
+                payload,
+            })
+            .map_err(|_| "Inject: the proxy has stopped.".to_owned())
+    }
+}
+
+/// A packet to inject and who sent it.
+#[derive(Debug)]
+struct Request {
+    source: String,
+    side: Side,
+    payload: Payload,
 }
 
 impl Proxy {
@@ -58,6 +112,7 @@ impl Proxy {
             .get_str("device")
             .filter(|device| device.truthy())
             .map(|device| settings.resolve_path(&device.py_str()));
+        let (requests, received) = mpsc::unbounded_channel();
 
         Ok(Self {
             settings,
@@ -65,7 +120,19 @@ impl Proxy {
             server: (ip, port),
             injections,
             device,
+            requests,
+            received,
         })
+    }
+
+    /// An injector of packets for this proxy, to use while it serves. The
+    /// console names the packets that it sends with `name`.
+    #[must_use]
+    pub fn injector(&self, name: impl Into<String>) -> Injector {
+        Injector {
+            name: name.into(),
+            requests: self.requests.clone(),
+        }
     }
 
     /// The addresses of the proxy and the injections, as printed at the
@@ -88,7 +155,8 @@ impl Proxy {
     }
 
     /// Accept the clients of the listener and connect each one to the
-    /// server, forever. The key events come from the keyboards.
+    /// server, forever. The key events come from the keyboards, the other
+    /// packets to inject from the injectors.
     ///
     /// # Errors
     ///
@@ -99,8 +167,16 @@ impl Proxy {
         console: Console,
         mut keys: UnboundedReceiver<KeyEvent>,
     ) -> Result<(), String> {
-        let mut combinations = Combinations::new(&self.injections)?;
-        let mut live = LiveSettings::new(self.settings.clone());
+        let Self {
+            settings,
+            server,
+            injections,
+            requests: _requests,
+            mut received,
+            ..
+        } = self;
+        let mut combinations = Combinations::new(&injections)?;
+        let mut live = LiveSettings::new(settings.clone());
         let (events, mut connection_events) = mpsc::unbounded_channel();
         let mut current: Option<Connection> = None;
         let mut next_id = 0_u64;
@@ -114,8 +190,8 @@ impl Proxy {
                         tokio::spawn(connect(
                             next_id,
                             client,
-                            self.server.clone(),
-                            self.settings.clone(),
+                            server.clone(),
+                            settings.clone(),
                             console.clone(),
                             events.clone(),
                         ));
@@ -132,10 +208,18 @@ impl Proxy {
                         }
                     }
                 },
+                Some(request) = received.recv() => {
+                    inject(&request, current.as_ref(), live.current(), &console);
+                }
                 key = keys.recv(), if reading_keys => match key {
                     Some(key) => {
                         for injection in combinations.handle(key) {
-                            inject(injection, current.as_ref(), live.current(), &console);
+                            let request = Request {
+                                source: injection.keys.clone(),
+                                side: injection.side,
+                                payload: Payload::Raw(injection.data.clone()),
+                            };
+                            inject(&request, current.as_ref(), live.current(), &console);
                         }
                     }
                     None => reading_keys = false,
@@ -190,29 +274,49 @@ enum Event {
     Closed(u64),
 }
 
-/// Send the packet of an injection on the connection: a `node` packet to the
-/// server, a `host` packet to the client.
+/// Send the packet of a request on the connection: a `node` packet to the
+/// server, a `host` packet to the client. A packet that can not be packed
+/// is reported on the error output.
 fn inject(
-    injection: &Injection,
+    request: &Request,
     connection: Option<&Connection>,
     settings: &Settings,
     console: &Console,
 ) {
+    let data = match &request.payload {
+        Payload::Raw(data) => data.clone(),
+        Payload::Packet { id, values } => {
+            match pack_packet(settings.root().as_map(), request.side, *id, values) {
+                Ok(data) => data,
+                Err(error) => {
+                    console.with(|output| {
+                        let _ = writeln!(output.stderr, "Inject: {} -> {error}", request.source);
+                    });
+                    return;
+                }
+            }
+        }
+    };
+
     let Some(connection) = connection else {
         let message = format!(
             "Inject: {} -> no connection to send the packet.",
-            injection.keys
+            request.source
         );
         console.with(|output| report(settings, &message, output));
         return;
     };
 
-    console.with(|output| report(settings, &format!("Inject: {injection}"), output));
-    let direction = match injection.side {
+    let mut message = format!("Inject: {} -> {}", request.source, request.side.name());
+    for byte in &data {
+        let _ = write!(message, " {byte:02x}");
+    }
+    console.with(|output| report(settings, &message, output));
+    let direction = match request.side {
         Side::Node => &connection.node,
         Side::Host => &connection.host,
     };
-    let _ = direction.send(injection.data.clone());
+    let _ = direction.send(data);
 }
 
 /// Connect a client to the server and copy the bytes both ways until both
@@ -254,7 +358,8 @@ async fn connect(
 
 /// One direction of a connection: the bytes read from one side are written
 /// to the other side as they arrive, and parsed once they make complete game
-/// packets. Injected packets go between two game packets.
+/// packets. Injected packets go between two game packets, and go to the
+/// JSON file marked as injected.
 struct Direction {
     is_host: bool,
     settings: LiveSettings,
@@ -300,6 +405,7 @@ impl Direction {
                         if writer.write_all(&pending).await.is_err() {
                             break;
                         }
+                        self.record_injected(&pending);
                     }
                 }
                 packet = packets.recv(), if injecting => match packet {
@@ -311,6 +417,7 @@ impl Direction {
                         if writer.write_all(&packet).await.is_err() {
                             break;
                         }
+                        self.record_injected(&packet);
                     }
                     None => injecting = false,
                 },
@@ -331,6 +438,15 @@ impl Direction {
         let packets: Vec<u8> = self.buffer.drain(..size).collect();
         self.console
             .with(|output| parse(settings, self.is_host, &packets, output));
+    }
+
+    /// Write the injected packets to the JSON file, marked as injected. The
+    /// console already reported them.
+    fn record_injected(&mut self, packets: &[u8]) {
+        let settings = self.settings.current();
+        let parsed = parse_packets(settings, self.is_host, packets);
+        self.console
+            .with(|output| write_json(settings, &parsed, true, output));
     }
 }
 
@@ -443,20 +559,21 @@ Game:
     async fn start_proxy(
         settings: Settings,
         console: &Console,
-    ) -> (u16, UnboundedSender<KeyEvent>) {
+    ) -> (u16, UnboundedSender<KeyEvent>, Injector) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let (keys, key_events) = mpsc::unbounded_channel();
         let proxy = Proxy::new(settings).unwrap();
+        let injector = proxy.injector("test");
         tokio::spawn(proxy.serve(listener, console.clone(), key_events));
-        (port, keys)
+        (port, keys, injector)
     }
 
     #[tokio::test]
     async fn forward_and_parse() {
         let (console, stdout, _) = console();
         let (server_port, server) = game_server().await;
-        let (port, _keys) = start_proxy(settings(server_port, ""), &console).await;
+        let (port, _keys, _) = start_proxy(settings(server_port, ""), &console).await;
 
         let mut client = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
         client.write_all(&[0x7d, 0x00]).await.unwrap();
@@ -484,7 +601,7 @@ Game:
     async fn an_unreachable_server_closes_the_client() {
         let (console, _, stderr) = console();
         let server_port = free_port().await;
-        let (port, _keys) = start_proxy(settings(server_port, ""), &console).await;
+        let (port, _keys, _) = start_proxy(settings(server_port, ""), &console).await;
 
         let mut client = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
         let mut data = Vec::new();
@@ -536,7 +653,7 @@ Game:
         let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let server_port = server.local_addr().unwrap().port();
         let inject = "Inject:\n  keys:\n    f5: {side: host, raw: '7d 00'}\n";
-        let (port, keys) = start_proxy(settings(server_port, inject), &console).await;
+        let (port, keys, _) = start_proxy(settings(server_port, inject), &console).await;
 
         let first = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
         let (_first_server, _) = server.accept().await.unwrap();
@@ -566,7 +683,7 @@ Game:
             log_file.display()
         );
         let server_port = free_port().await;
-        let (_, keys) = start_proxy(settings(server_port, &extra), &console).await;
+        let (_, keys, _) = start_proxy(settings(server_port, &extra), &console).await;
 
         // KEY_RIGHTCTRL is 97, KEY_1 is 2.
         press(&keys, &[97, 2]);
@@ -577,5 +694,75 @@ Game:
         let log = std::fs::read_to_string(&log_file).unwrap();
         std::fs::remove_dir_all(&folder).unwrap();
         assert_eq!(log.matches(message).count(), 2, "{log}");
+    }
+
+    #[tokio::test]
+    async fn an_injector_sends_packets_and_marks_them_in_the_json_file() {
+        let (console, stdout, stderr) = console();
+        let folder =
+            std::env::temp_dir().join(format!("sniparinject-injector-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let json_file = folder.join("packets.jsonl");
+        let _ = std::fs::remove_file(&json_file);
+        let extra = format!("Display:\n  json_file: {}\n", json_file.display());
+        let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let server_port = server.local_addr().unwrap().port();
+        let (port, _keys, injector) = start_proxy(settings(server_port, &extra), &console).await;
+
+        injector
+            .send(Side::Node, Payload::Raw(vec![0x7d, 0x00]))
+            .unwrap();
+        wait_for(
+            &stdout,
+            "Inject: test -> no connection to send the packet.\n",
+        )
+        .await;
+
+        let mut client = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let (mut game_server, _) = server.accept().await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+
+        injector
+            .send(Side::Node, Payload::Raw(vec![0x7d, 0x00]))
+            .unwrap();
+        let mut injected = vec![0; 2];
+        game_server.read_exact(&mut injected).await.unwrap();
+        assert_eq!(injected, [0x7d, 0x00]);
+
+        let packet = Payload::Packet {
+            id: 0x80,
+            values: vec![Value::Int(15)],
+        };
+        injector.send(Side::Host, packet).unwrap();
+        let mut injected = vec![0; 6];
+        client.read_exact(&mut injected).await.unwrap();
+        assert_eq!(injected, [0x80, 0x00, 0x0f, 0x00, 0x00, 0x00]);
+        wait_for(&stdout, "Inject: test -> host 80 00 0f 00 00 00\n").await;
+
+        let unknown = Payload::Packet {
+            id: 0x99,
+            values: Vec::new(),
+        };
+        injector.send(Side::Host, unknown).unwrap();
+        wait_for(
+            &stderr,
+            "Inject: test -> Injector.packet `153` is not an action of Game.host.actions.\n",
+        )
+        .await;
+
+        let json = std::fs::read_to_string(&json_file).unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        let lines: Vec<&str> = json.lines().collect();
+        assert_eq!(lines.len(), 2, "{json}");
+        assert!(
+            lines[0].contains(r#""side":"node","id":125,"title":"Scenario change""#)
+                && lines[0].ends_with(r#","injected":true}"#),
+            "{json}"
+        );
+        assert!(
+            lines[1].contains(r#""side":"host","id":128,"title":"NPC Monster Check""#)
+                && lines[1].ends_with(r#","injected":true}"#),
+            "{json}"
+        );
     }
 }
