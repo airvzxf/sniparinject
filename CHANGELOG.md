@@ -6,6 +6,14 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-01
+
+### Deprecated
+
+- This is the last release of the Python package on PyPI. From 2.0.0
+  SniParInject is written in Rust and is published on crates.io and as a
+  static executable in the GitHub releases, with the same settings files.
+
 ### Changed
 
 - The parser errors have their own messages, for example `The structs need
@@ -143,7 +151,8 @@ project uses [Semantic Versioning](https://semver.org/).
 
 - First stable release.
 
-[Unreleased]: https://github.com/airvzxf/sniparinject/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/airvzxf/sniparinject/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/airvzxf/sniparinject/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/airvzxf/sniparinject/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/airvzxf/sniparinject/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/airvzxf/sniparinject/compare/v1.2.0...v1.3.0
