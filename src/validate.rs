@@ -195,10 +195,12 @@ fn check_display(display: &Map, problems: &mut Vec<String>) {
         }
     }
 
-    if let Some(log_file) = display.get_str("log_file")
-        && !matches!(log_file, Value::None | Value::Str(_))
-    {
-        problems.push(format!("Display.log_file `{log_file}` must be a path."));
+    for key in ["log_file", "json_file"] {
+        if let Some(file) = display.get_str(key)
+            && !matches!(file, Value::None | Value::Str(_))
+        {
+            problems.push(format!("Display.{key} `{file}` must be a path."));
+        }
     }
 }
 
@@ -464,7 +466,7 @@ Game:
     #[test]
     fn valid_settings() {
         assert_eq!(check(VALID), Ok(()));
-        let display = "\nDisplay: {include: [HOST, '^<-- '], exclude: Tick, log_file: out.log}";
+        let display = "\nDisplay: {include: [HOST, '^<-- '], exclude: Tick, log_file: out.log, json_file: out.jsonl}";
         assert_eq!(check(&format!("{VALID}{display}")), Ok(()));
         for proxy in ["", "{}", "{listen: 15122}", "{listen: '0.0.0.0:5122'}"] {
             assert_eq!(check(&format!("{VALID}\nProxy: {proxy}")), Ok(()));
@@ -539,6 +541,10 @@ Game:
             (
                 "Server: {}\nGame: {node: {display_message: no}}\nDisplay: {log_file: true}",
                 "Display.log_file `True` must be a path.",
+            ),
+            (
+                "Server: {}\nGame: {node: {display_message: no}}\nDisplay: {json_file: 1}",
+                "Display.json_file `1` must be a path.",
             ),
             (
                 "Server: {ip: a, port: 1}\nGame: {node: {display_message: no}}\nProxy: '15122'",

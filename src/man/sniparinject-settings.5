@@ -23,6 +23,7 @@ Display:
   include: \fIpatterns\fP
   exclude: \fIpatterns\fP
   log_file: \fIfile\fP
+  json_file: \fIfile\fP
 Game:
   host | node:
     display_message: Yes | No
@@ -281,6 +282,53 @@ The proxy also writes there each packet that a key combination of
 .B Inject
 sends.
 A relative path is relative to the settings file.
+.TP
+.BI json_file: " file"
+Append every packet to this file as one JSON object per line, for other
+programs to read.
+Each object has the
+.B time
+and the
+.B type
+of the line:
+.B packet
+for a packet with an action, with its
+.BR side ,
+.BR id ,
+.BR title ,
+.B length
+(variable length packets), the
+.B fields
+and the
+.B data
+left;
+.B unknown
+for a packet without an action, with its
+.B data
+and the
+.B raw
+bytes received; and
+.B error
+when the data can not be parsed, with the
+.BR message .
+Each field has its
+.BR name ,
+the
+.B raw
+values read from the bytes and the
+.B value
+list as it is printed, or the
+.B items
+of a
+.B repeat
+struct.
+Bytes are written as hexadecimal text.
+Like
+.BR log_file ,
+it keeps the packets that the filters hide, but not the ones that
+.B display_message
+hides.
+A relative path is relative to the settings file.
 .PP
 For example, print only the lines from the server and not the ticks:
 .PP
@@ -289,6 +337,7 @@ Display:
   include: \(aq^<\-\- \(aq
   exclude: [Tick, Ping]
   log_file: packets.log
+  json_file: packets.jsonl
 .EE
 .SH GAME
 The
@@ -575,6 +624,8 @@ a
 .B Display
 pattern is not valid text or not a valid regular expression,
 .B log_file
+or
+.B json_file
 is not a path,
 .B Proxy
 has a

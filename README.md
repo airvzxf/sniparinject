@@ -243,11 +243,23 @@ a file (relative to the settings file), so you can search it later with
 `grep`. Each line starts with the local date and time in milliseconds, and
 the proxy also writes there the packets it injects. Like the rest of the settings, it is read again when the file changes.
 
+`json_file` appends each packet to a file as one JSON object per line
+([JSON Lines](https://jsonlines.org/)), for other programs to read: its time,
+`type` (`packet`, `unknown` or `error`), `side`, `id`, `title`, `length`, and
+the `fields` with their `name`, the `raw` values read from the bytes and the
+`value`s as they are printed. A `repeat` struct gives its `items`, and bytes
+are hexadecimal text. As `log_file`, it keeps the lines that the filters hide.
+
 ```yaml
 Display:
   include: '^<-- '
   exclude: [Tick, Ping]
   log_file: packets.log
+  json_file: packets.jsonl
+```
+
+```json
+{"time":"2026-12-02 10:15:42.301","type":"packet","side":"host","id":149,"title":"Being name","fields":[{"name":"ID","raw":[150000],"value":["0x000249f0"]},{"name":"Name","raw":["536e616b6500000000000000000000000000000000000000"],"value":["Snake"]}]}
 ```
 
 ---

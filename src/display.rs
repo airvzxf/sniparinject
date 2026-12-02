@@ -8,6 +8,8 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use fancy_regex::Regex;
 
+use crate::json::{error_line, event_line};
+use crate::packet::Parsed;
 use crate::settings::Settings;
 use crate::value::Value;
 
@@ -83,6 +85,29 @@ pub fn show(settings: &Settings, message: &str, output: &mut Output<'_>) {
     }
 }
 
+/// Append the events of a parse to the JSON file of the `Display` settings,
+/// if any: one JSON object per line. As in the log file, the filters do not
+/// hide any event, but the packets hidden by `display_message` are left out.
+pub fn write_json(settings: &Settings, parsed: &Parsed, output: &mut Output<'_>) {
+    let display = settings.section("Display").unwrap_or(&Value::None).as_map();
+    let Some(json_file) = display.get_str("json_file").filter(|value| value.truthy()) else {
+        return;
+    };
+
+    let time = now();
+    let mut text = String::new();
+    for event in parsed.events.iter().filter(|event| event.display()) {
+        let _ = writeln!(text, "{}", event_line(event, &time));
+    }
+    if let Some(error) = &parsed.error {
+        let _ = writeln!(text, "{}", error_line(error, &time));
+    }
+    if !text.is_empty() {
+        let path = settings.resolve_path(&json_file.py_str());
+        append(&path, &text, "JSON file", output);
+    }
+}
+
 /// Append a message to the log file of the `Display` settings, if any.
 fn log_to_settings(settings: &Settings, plain: &str, output: &mut Output<'_>) {
     let display = settings.section("Display").unwrap_or(&Value::None).as_map();
@@ -149,12 +174,23 @@ fn is_shown(text: &str, include: &[String], exclude: &[String], output: &mut Out
 /// and time, in milliseconds, so the log can be matched with other
 /// recordings of the same session.
 fn log(path: &Path, message: &str, output: &mut Output<'_>) {
-    let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f");
+    let stamp = now();
     let mut text = String::new();
     for line in message.split('\n') {
         let _ = writeln!(text, "{stamp} {line}");
     }
+    append(path, &text, "log file", output);
+}
 
+/// The local date and time, in milliseconds.
+fn now() -> String {
+    chrono::Local::now()
+        .format("%Y-%m-%d %H:%M:%S%.3f")
+        .to_string()
+}
+
+/// Append text to a file, and report the error if it can not be written.
+fn append(path: &Path, text: &str, what: &str, output: &mut Output<'_>) {
     let result = OpenOptions::new()
         .create(true)
         .append(true)
@@ -163,7 +199,7 @@ fn log(path: &Path, message: &str, output: &mut Output<'_>) {
     if let Err(error) = result {
         let _ = writeln!(
             output.stderr,
-            "Display: can not write the log file `{}`: {}.",
+            "Display: can not write the {what} `{}`: {}.",
             path.display(),
             reason(&error)
         );

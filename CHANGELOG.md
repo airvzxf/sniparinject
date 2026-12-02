@@ -12,6 +12,9 @@ project uses [Semantic Versioning](https://semver.org/).
   gives each packet with its id, title, length and the values of its structs,
   both as read from the bytes and as the settings show them. The console text
   is built from these events, and its output does not change.
+- `Display.json_file` appends every packet to a file as one JSON object per
+  line (JSON Lines), with its fields, their raw values and their printed
+  values, so other programs can follow the game.
 
 ## [2.0.0] - 2026-12-01
 
