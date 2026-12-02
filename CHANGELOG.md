@@ -6,6 +6,8 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-02
+
 ### Added
 
 - The library reads the packets as structured events: `parse_packets()`
@@ -176,7 +178,8 @@ project uses [Semantic Versioning](https://semver.org/).
 
 - First stable release.
 
-[Unreleased]: https://github.com/airvzxf/sniparinject/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/airvzxf/sniparinject/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/airvzxf/sniparinject/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/airvzxf/sniparinject/compare/v1.6.0...v2.0.0
 [1.6.0]: https://github.com/airvzxf/sniparinject/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/airvzxf/sniparinject/compare/v1.4.0...v1.5.0
