@@ -13,6 +13,11 @@ project uses [Semantic Versioning](https://semver.org/).
   packed with the settings of the moment, to the newest connection.
 - The proxy writes the packets it injects to `Display.json_file`, marked
   with `"injected": true`.
+- The proxy shows the packets to hooks: a Rust program adds a `Hook` with
+  `Proxy::add_hook` and gets every event and parse error of both sides, the
+  injected packets too, after they are forwarded. `Proxy::run` serves as the
+  `proxy` command does, with the hooks.
+- `print_parsed()` shows the result of `parse_packets()` as `parse()` does.
 
 ## [2.1.0] - 2026-12-02
 

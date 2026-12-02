@@ -22,7 +22,7 @@ pub mod value;
 mod yaml;
 
 pub use display::Output;
-pub use game::{complete_length, parse, parse_packets};
+pub use game::{complete_length, parse, parse_packets, print_parsed};
 pub use packet::{Content, Event, Field, Item, Packet, ParseError, Parsed, UnknownPacket};
 pub use settings::Settings;
 pub use sniffer::Sniffer;
