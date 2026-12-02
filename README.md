@@ -173,6 +173,11 @@ A Rust program can inject packets too: `Proxy::injector(name)` gives an
 or `Payload::Packet { id, values }` to the newest connection while
 `Proxy::serve` runs.
 
+To watch the traffic, a Rust program adds a `Hook` with `Proxy::add_hook`
+before `Proxy::run`: its `on_event` gets every packet of both sides, the
+injected ones too, after the proxy forwards them. A hook only watches; to
+answer a packet it keeps an `Injector` and sends with it.
+
 ### Example
 
 This example is for the game `Mana Plus`.

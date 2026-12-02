@@ -1,20 +1,22 @@
 //! Stand between the game client and the server: forward the bytes both
 //! ways, print the game packets, and inject the packets of the `Inject`
 //! settings when their keys are pressed, or the packets that an [`Injector`]
-//! sends.
+//! sends. Each [`Hook`] of the proxy sees the packets too.
 
 use std::fmt::Write as _;
 use std::mem;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
 use crate::display::{Console, reason, report, write_json};
-use crate::game::{complete_length, parse, parse_packets};
+use crate::game::{complete_length, parse_packets, print_parsed};
 use crate::inject::{Injection, Side, build_injections, pack_packet};
 use crate::keyboard::{self, Combinations, KeyEvent};
+use crate::packet::{self, ParseError, Parsed};
 use crate::settings::{LiveSettings, Settings};
 use crate::sniffer::parse_port;
 use crate::validate::parse_listen;
@@ -32,7 +34,70 @@ pub struct Proxy {
     device: Option<PathBuf>,
     requests: UnboundedSender<Request>,
     received: UnboundedReceiver<Request>,
+    hooks: Vec<Box<dyn Hook>>,
 }
+
+/// Watches the packets that go through the proxy, from both sides, the
+/// injected ones too, in the order of each direction.
+///
+/// A hook sees every event of the parser, also the packets that the
+/// `display_message` settings hide: [`packet::Event::display`] tells which
+/// ones the console shows. The proxy calls a hook after it forwards the
+/// packets, so a hook can not change or hold back the traffic; to answer a
+/// packet, keep an [`Injector`] of the proxy in the hook and send with it.
+///
+/// The hooks run on the task that forwards the bytes, one call at a time:
+/// return quickly, and hand any slow work to another task or thread.
+///
+/// ```no_run
+/// use sniparinject::packet::Event;
+/// use sniparinject::proxy::{Hook, Proxy, Seen};
+/// use sniparinject::Settings;
+///
+/// struct Count(usize);
+///
+/// impl Hook for Count {
+///     fn on_event(&mut self, event: &Event, seen: &Seen) {
+///         if let Event::Packet(packet) = event
+///             && !seen.injected
+///         {
+///             self.0 += 1;
+///             println!("{} game packets, the last one 0x{:04x}", self.0, packet.id);
+///         }
+///     }
+/// }
+///
+/// # fn main() -> Result<(), String> {
+/// let settings = Settings::load("game.yaml")?;
+/// let mut proxy = Proxy::new(settings)?;
+/// proxy.add_hook(Count(0));
+/// proxy.run()
+/// # }
+/// ```
+pub trait Hook: Send {
+    /// A packet went through the proxy.
+    fn on_event(&mut self, event: &packet::Event, seen: &Seen);
+
+    /// The parser stopped before the end of the data: the events before the
+    /// error came to [`Hook::on_event`] first. Nothing happens by default.
+    fn on_error(&mut self, error: &ParseError, seen: &Seen) {
+        let _ = (error, seen);
+    }
+}
+
+/// Where the proxy saw the packets of a [`Hook`] call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Seen {
+    /// The connection, numbered from 1 in the order the clients came.
+    pub connection: u64,
+    /// The proxy injected the packets: they came from the `Inject` keys or
+    /// from an [`Injector`], not from the client or the server.
+    pub injected: bool,
+}
+
+/// The hooks of a proxy, shared by its connections.
+type Hooks = Arc<Mutex<Vec<Box<dyn Hook>>>>;
 
 /// A packet for the proxy to inject.
 #[derive(Clone, Debug)]
@@ -122,7 +187,13 @@ impl Proxy {
             device,
             requests,
             received,
+            hooks: Vec::new(),
         })
+    }
+
+    /// Add a hook that sees the packets while the proxy serves.
+    pub fn add_hook(&mut self, hook: impl Hook + 'static) {
+        self.hooks.push(Box::new(hook));
     }
 
     /// An injector of packets for this proxy, to use while it serves. The
@@ -173,8 +244,10 @@ impl Proxy {
             injections,
             requests: _requests,
             mut received,
+            hooks,
             ..
         } = self;
+        let hooks: Hooks = Arc::new(Mutex::new(hooks));
         let mut combinations = Combinations::new(&injections)?;
         let mut live = LiveSettings::new(settings.clone());
         let (events, mut connection_events) = mpsc::unbounded_channel();
@@ -193,6 +266,7 @@ impl Proxy {
                             server.clone(),
                             settings.clone(),
                             console.clone(),
+                            hooks.clone(),
                             events.clone(),
                         ));
                     }
@@ -227,6 +301,39 @@ impl Proxy {
             }
         }
     }
+
+    /// Print the summary, listen, read the keys of the injections, and
+    /// serve until the program is stopped, as the `proxy` command does.
+    ///
+    /// # Errors
+    ///
+    /// The listen address can not be used or a key name of the injections
+    /// is not known.
+    pub fn run(self) -> Result<(), String> {
+        let console = Console::stdio();
+        console.with(|output| {
+            let _ = write!(output.stdout, "{}", self.summary());
+        });
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|error| format!("Proxy: can not start: {}", reason(&error)))?;
+        runtime.block_on(async {
+            let (ip, port) = &self.listen;
+            let listener = TcpListener::bind((ip.as_str(), *port))
+                .await
+                .map_err(|error| {
+                    format!("Proxy: can not listen on {ip}:{port}: {}", reason(&error))
+                })?;
+            let (keys, key_events) = mpsc::unbounded_channel();
+            if !self.injections.is_empty() {
+                keyboard::start(self.device.as_deref(), &console, &keys);
+            }
+            drop(keys);
+            self.serve(listener, console, key_events).await
+        })
+    }
 }
 
 /// Start the proxy of the settings and serve until the program is stopped.
@@ -235,28 +342,7 @@ impl Proxy {
 ///
 /// The settings are not valid or the listen address can not be used.
 pub fn run(settings: Settings) -> Result<(), String> {
-    let proxy = Proxy::new(settings)?;
-    let console = Console::stdio();
-    console.with(|output| {
-        let _ = write!(output.stdout, "{}", proxy.summary());
-    });
-
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|error| format!("Proxy: can not start: {}", reason(&error)))?;
-    runtime.block_on(async {
-        let (ip, port) = &proxy.listen;
-        let listener = TcpListener::bind((ip.as_str(), *port))
-            .await
-            .map_err(|error| format!("Proxy: can not listen on {ip}:{port}: {}", reason(&error)))?;
-        let (keys, key_events) = mpsc::unbounded_channel();
-        if !proxy.injections.is_empty() {
-            keyboard::start(proxy.device.as_deref(), &console, &keys);
-        }
-        drop(keys);
-        proxy.serve(listener, console, key_events).await
-    })
+    Proxy::new(settings)?.run()
 }
 
 /// The newest connection, where the injections go.
@@ -327,6 +413,7 @@ async fn connect(
     (ip, port): (String, u16),
     settings: Settings,
     console: Console,
+    hooks: Hooks,
     events: UnboundedSender<Event>,
 ) {
     let server = match TcpStream::connect((ip.as_str(), port)).await {
@@ -350,8 +437,16 @@ async fn connect(
     let (client_reader, client_writer) = client.into_split();
     let (server_reader, server_writer) = server.into_split();
     tokio::join!(
-        Direction::new(false, &settings, &console).pump(client_reader, server_writer, node_packets),
-        Direction::new(true, &settings, &console).pump(server_reader, client_writer, host_packets),
+        Direction::new(id, false, &settings, &console, &hooks).pump(
+            client_reader,
+            server_writer,
+            node_packets
+        ),
+        Direction::new(id, true, &settings, &console, &hooks).pump(
+            server_reader,
+            client_writer,
+            host_packets
+        ),
     );
     let _ = events.send(Event::Closed(id));
 }
@@ -359,21 +454,31 @@ async fn connect(
 /// One direction of a connection: the bytes read from one side are written
 /// to the other side as they arrive, and parsed once they make complete game
 /// packets. Injected packets go between two game packets, and go to the
-/// JSON file marked as injected.
+/// JSON file and the hooks marked as injected.
 struct Direction {
+    connection: u64,
     is_host: bool,
     settings: LiveSettings,
     console: Console,
+    hooks: Hooks,
     buffer: Vec<u8>,
     pending: Vec<u8>,
 }
 
 impl Direction {
-    fn new(is_host: bool, settings: &Settings, console: &Console) -> Self {
+    fn new(
+        connection: u64,
+        is_host: bool,
+        settings: &Settings,
+        console: &Console,
+        hooks: &Hooks,
+    ) -> Self {
         Self {
+            connection,
             is_host,
             settings: LiveSettings::new(settings.clone()),
             console: console.clone(),
+            hooks: hooks.clone(),
             buffer: Vec::new(),
             pending: Vec::new(),
         }
@@ -426,8 +531,9 @@ impl Direction {
         let _ = writer.shutdown().await;
     }
 
-    /// Add the bytes to the buffer and print its complete game packets. An
-    /// incomplete packet at the end waits for the next bytes.
+    /// Add the bytes to the buffer, print its complete game packets and show
+    /// them to the hooks. An incomplete packet at the end waits for the next
+    /// bytes.
     fn parse(&mut self, data: &[u8]) {
         self.buffer.extend_from_slice(data);
         let settings = self.settings.current();
@@ -436,17 +542,40 @@ impl Direction {
             return;
         }
         let packets: Vec<u8> = self.buffer.drain(..size).collect();
+        let parsed = parse_packets(settings, self.is_host, &packets);
         self.console
-            .with(|output| parse(settings, self.is_host, &packets, output));
+            .with(|output| print_parsed(settings, &parsed, output));
+        self.call_hooks(&parsed, false);
     }
 
-    /// Write the injected packets to the JSON file, marked as injected. The
-    /// console already reported them.
+    /// Write the injected packets to the JSON file, marked as injected, and
+    /// show them to the hooks. The console already reported them.
     fn record_injected(&mut self, packets: &[u8]) {
         let settings = self.settings.current();
         let parsed = parse_packets(settings, self.is_host, packets);
         self.console
             .with(|output| write_json(settings, &parsed, true, output));
+        self.call_hooks(&parsed, true);
+    }
+
+    /// Show the events of a parse to every hook, in order.
+    fn call_hooks(&self, parsed: &Parsed, injected: bool) {
+        let mut hooks = self.hooks.lock().unwrap_or_else(PoisonError::into_inner);
+        if hooks.is_empty() {
+            return;
+        }
+        let seen = Seen {
+            connection: self.connection,
+            injected,
+        };
+        for hook in hooks.iter_mut() {
+            for event in &parsed.events {
+                hook.on_event(event, &seen);
+            }
+            if let Some(error) = &parsed.error {
+                hook.on_error(error, &seen);
+            }
+        }
     }
 }
 
@@ -520,7 +649,7 @@ Game:
         let (mut source, reader) = tokio::io::duplex(64);
         let (writer, mut target) = tokio::io::duplex(64);
         let (packets, packets_receiver) = mpsc::unbounded_channel();
-        let direction = Direction::new(true, &settings(5122, ""), &console);
+        let direction = Direction::new(1, true, &settings(5122, ""), &console, &Hooks::default());
         let pump = tokio::spawn(direction.pump(reader, writer, packets_receiver));
 
         let mut received = vec![0; 3];
@@ -764,5 +893,77 @@ Game:
                 && lines[1].ends_with(r#","injected":true}"#),
             "{json}"
         );
+    }
+
+    /// Writes down what it sees, for the tests.
+    struct Recorder(Arc<Mutex<Vec<String>>>);
+
+    impl Hook for Recorder {
+        fn on_event(&mut self, event: &packet::Event, seen: &Seen) {
+            let line = match event {
+                packet::Event::Packet(packet) => {
+                    format!("packet {} {:#x}", packet.from_host, packet.id)
+                }
+                packet::Event::Unknown(unknown) => {
+                    format!("unknown {} {:#x}", unknown.from_host, unknown.id)
+                }
+            };
+            self.write(&line, seen);
+        }
+
+        fn on_error(&mut self, error: &ParseError, seen: &Seen) {
+            self.write(
+                &format!("error {} {}", error.from_host, error.message),
+                seen,
+            );
+        }
+    }
+
+    impl Recorder {
+        fn write(&self, line: &str, seen: &Seen) {
+            let mut lines = self.0.lock().unwrap();
+            lines.push(format!("{line} | {} {}", seen.connection, seen.injected));
+        }
+    }
+
+    #[tokio::test]
+    async fn the_hooks_see_the_packets_and_the_injected_ones() {
+        let (console, _, _) = console();
+        let (server_port, server) = game_server().await;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (_keys, key_events) = mpsc::unbounded_channel();
+        let mut proxy = Proxy::new(settings(server_port, "")).unwrap();
+        let first = Arc::new(Mutex::new(Vec::new()));
+        let second = Arc::new(Mutex::new(Vec::new()));
+        proxy.add_hook(Recorder(first.clone()));
+        proxy.add_hook(Recorder(second.clone()));
+        let injector = proxy.injector("hook");
+        tokio::spawn(proxy.serve(listener, console, key_events));
+
+        let mut client = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        client.write_all(&[0x7d, 0x00]).await.unwrap();
+        let mut answer = vec![0; 6];
+        client.read_exact(&mut answer).await.unwrap();
+        injector
+            .send(Side::Host, Payload::Raw(vec![0x80, 0x00, 0x0f]))
+            .unwrap();
+        let mut injected = vec![0; 3];
+        client.read_exact(&mut injected).await.unwrap();
+        client.shutdown().await.unwrap();
+        let mut rest = Vec::new();
+        client.read_to_end(&mut rest).await.unwrap();
+        server.await.unwrap();
+
+        let first = first.lock().unwrap().clone();
+        assert_eq!(
+            first,
+            [
+                "packet false 0x7d | 1 false",
+                "packet true 0x80 | 1 false",
+                "error true The structs need 4 bytes, but the data has 1 byte. | 1 true",
+            ],
+        );
+        assert_eq!(*second.lock().unwrap(), first);
     }
 }

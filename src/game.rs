@@ -32,7 +32,12 @@ pub(crate) struct Format {
 /// packets. An error stops the parse and is written to the error output
 /// with the data.
 pub fn parse(settings: &Settings, is_host: bool, data: &[u8], output: &mut Output<'_>) {
-    let parsed = parse_packets(settings, is_host, data);
+    print_parsed(settings, &parse_packets(settings, is_host, data), output);
+}
+
+/// Show the packets of a parse as [`parse`] does: one line for each packet,
+/// the error on the error output, and the events in the JSON file.
+pub fn print_parsed(settings: &Settings, parsed: &Parsed, output: &mut Output<'_>) {
     for event in parsed.events.iter().filter(|event| event.display()) {
         let message = match event {
             Event::Packet(packet) => packet_line(packet),
@@ -43,7 +48,7 @@ pub fn parse(settings: &Settings, is_host: bool, data: &[u8], output: &mut Outpu
     if let Some(error) = &parsed.error {
         let _ = writeln!(output.stderr, "{}", error_lines(error));
     }
-    write_json(settings, &parsed, false, output);
+    write_json(settings, parsed, false, output);
 }
 
 /// Read the packets of the game data as structured events.
