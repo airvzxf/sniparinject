@@ -490,7 +490,7 @@ Game:
         let mut data = Vec::new();
         client.read_to_end(&mut data).await.unwrap();
 
-        assert_eq!(data, []);
+        assert_eq!(data, Vec::<u8>::new());
         assert!(
             stderr.text().starts_with(&format!(
                 "Proxy: can not connect to 127.0.0.1:{server_port}: "

@@ -8,6 +8,7 @@
 pub mod display;
 pub mod game;
 pub mod inject;
+pub mod json;
 pub mod keyboard;
 pub mod packet;
 pub mod proxy;

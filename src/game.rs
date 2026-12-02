@@ -1,6 +1,6 @@
 //! Parse the game data with the actions of the settings.
 
-use crate::display::{Output, show};
+use crate::display::{Output, show, write_json};
 use crate::packet::{Content, Event, Field, Item, Packet, ParseError, Parsed, UnknownPacket};
 use crate::settings::Settings;
 use crate::structs::{REPEAT_TYPE, REST_SIZE, StructType};
@@ -43,6 +43,7 @@ pub fn parse(settings: &Settings, is_host: bool, data: &[u8], output: &mut Outpu
     if let Some(error) = &parsed.error {
         let _ = writeln!(output.stderr, "{}", error_lines(error));
     }
+    write_json(settings, &parsed, output);
 }
 
 /// Read the packets of the game data as structured events.
@@ -714,6 +715,46 @@ Game:
             error.message,
             "The packet length (2) does not match the data (5 bytes)."
         );
+    }
+
+    #[test]
+    fn the_json_file_gets_one_line_per_event() {
+        let path =
+            std::env::temp_dir().join(format!("sniparinject-json-{}.jsonl", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let text = format!("{SETTINGS}Display:\n  json_file: {}\n", path.display());
+        let settings = Settings::from_value(
+            "/nonexistent/settings.yml",
+            crate::yaml::load(&text).unwrap(),
+        );
+        let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+        let mut output = Output {
+            stdout: &mut stdout,
+            stderr: &mut stderr,
+        };
+
+        parse(
+            &settings,
+            true,
+            &[1, 0, 5, 0, 1, 1, 0, 2, 0, 9],
+            &mut output,
+        );
+        parse(&settings, false, &[5, 0], &mut output);
+
+        let lines: Vec<serde_json::Value> = std::fs::read_to_string(&path)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        let _ = std::fs::remove_file(&path);
+        let kinds: Vec<&str> = lines
+            .iter()
+            .map(|line| line["type"].as_str().unwrap())
+            .collect();
+        assert_eq!(kinds, ["packet", "error"]);
+        assert_eq!(lines[0]["fields"][0]["value"][0], "Sword");
+        assert_eq!(lines[1]["rest"], "09");
+        assert!(String::from_utf8(stdout).unwrap().contains("Items"));
     }
 
     #[test]

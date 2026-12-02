@@ -16,11 +16,9 @@ evdev = "0.13.2"
 fancy-regex = "0.20.2"
 half = "2.7.1"
 pcap = "2.5.0"
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
 tokio = { version = "1.54.1", features = ["rt", "net", "io-util", "macros", "sync", "time"] }
 yaml-rust2 = "0.13.2"
-
-[dev-dependencies]
-serde_json = "1.0.154"
 
 [lints.rust]
 unsafe_code = "forbid"
