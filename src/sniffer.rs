@@ -4,15 +4,14 @@
 use std::collections::HashMap;
 use std::fmt::{self, Write as _};
 use std::net::IpAddr;
-use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::path::PathBuf;
 
 use etherparse::{NetSlice, SlicedPacket, TransportSlice};
 use pcap::{Activated, Capture, Device, Linktype};
 
 use crate::display::Output;
 use crate::game::{complete_length, parse};
-use crate::settings::Settings;
+use crate::settings::{LiveSettings, Settings};
 use crate::tcp_stream::TcpStream;
 use crate::value::Value;
 
@@ -250,36 +249,6 @@ impl<'a> Segment<'a> {
 /// One direction of a TCP connection: source address and port, then
 /// destination address and port.
 type StreamKey = (IpAddr, u16, IpAddr, u16);
-
-/// The settings file, read again when it changes, so the parser uses the
-/// new actions without a restart.
-struct LiveSettings {
-    settings: Settings,
-    modified: Option<SystemTime>,
-}
-
-impl LiveSettings {
-    fn new(settings: Settings) -> Self {
-        let modified = modified(settings.path());
-        Self { settings, modified }
-    }
-
-    /// The settings, read again when the file changed.
-    fn current(&mut self) -> &Settings {
-        let modified = modified(self.settings.path());
-        if modified != self.modified {
-            self.modified = modified;
-            self.settings = Settings::load_or_empty(self.settings.path());
-        }
-        &self.settings
-    }
-}
-
-fn modified(path: &Path) -> Option<SystemTime> {
-    std::fs::metadata(path)
-        .and_then(|metadata| metadata.modified())
-        .ok()
-}
 
 /// Turn the captured packets into game data and parse it.
 pub struct Sniffer {

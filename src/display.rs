@@ -2,9 +2,9 @@
 
 use std::fmt::Write as _;
 use std::fs::OpenOptions;
-use std::io::Write;
+use std::io::{self, Write};
 use std::path::Path;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use fancy_regex::Regex;
 
@@ -22,6 +22,50 @@ pub struct Output<'a> {
     pub stderr: &'a mut dyn Write,
 }
 
+/// The console shared by the tasks and threads of the proxy: every message
+/// is written whole, without lines of other messages in between.
+#[derive(Clone)]
+pub struct Console(Arc<Mutex<Writers>>);
+
+type Writers = (Box<dyn Write + Send>, Box<dyn Write + Send>);
+
+impl Console {
+    /// Write to these outputs: the packet lines and the error messages.
+    #[must_use]
+    pub fn new(stdout: impl Write + Send + 'static, stderr: impl Write + Send + 'static) -> Self {
+        Self(Arc::new(Mutex::new((Box::new(stdout), Box::new(stderr)))))
+    }
+
+    /// Write to the standard output and the standard error.
+    #[must_use]
+    pub fn stdio() -> Self {
+        Self::new(io::stdout(), io::stderr())
+    }
+
+    /// Write with the console locked.
+    pub fn with<R>(&self, write: impl FnOnce(&mut Output<'_>) -> R) -> R {
+        let mut writers = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let (stdout, stderr) = &mut *writers;
+        let mut output = Output {
+            stdout: stdout.as_mut(),
+            stderr: stderr.as_mut(),
+        };
+        let result = write(&mut output);
+        let _ = output.stdout.flush();
+        let _ = output.stderr.flush();
+        result
+    }
+}
+
+/// Print a message of the program, not of a packet, and add it to the log
+/// file of the `Display` settings without its colors. The filters do not
+/// hide it.
+pub fn report(settings: &Settings, message: &str, output: &mut Output<'_>) {
+    let plain = strip_style(message);
+    log_to_settings(settings, &plain, output);
+    let _ = writeln!(output.stdout, "{message}");
+}
+
 /// Print a packet message when the `Display` filters let it through.
 ///
 /// The filters and the log file see the message without its colors. Every
@@ -30,14 +74,31 @@ pub struct Output<'a> {
 pub fn show(settings: &Settings, message: &str, output: &mut Output<'_>) {
     let display = settings.section("Display").unwrap_or(&Value::None).as_map();
     let plain = strip_style(message);
-    if let Some(log_file) = display.get_str("log_file").filter(|value| value.truthy()) {
-        log(&settings.resolve_path(&log_file.py_str()), &plain, output);
-    }
+    log_to_settings(settings, &plain, output);
 
     let include = patterns(display.get_str("include"));
     let exclude = patterns(display.get_str("exclude"));
     if is_shown(&plain, &include, &exclude, output) {
         let _ = writeln!(output.stdout, "{message}");
+    }
+}
+
+/// Append a message to the log file of the `Display` settings, if any.
+fn log_to_settings(settings: &Settings, plain: &str, output: &mut Output<'_>) {
+    let display = settings.section("Display").unwrap_or(&Value::None).as_map();
+    if let Some(log_file) = display.get_str("log_file").filter(|value| value.truthy()) {
+        log(&settings.resolve_path(&log_file.py_str()), plain, output);
+    }
+}
+
+/// The reason of an input or output error, without the ` (os error N)` that
+/// Rust adds.
+#[must_use]
+pub fn reason(error: &io::Error) -> String {
+    let text = error.to_string();
+    match text.find(" (os error") {
+        Some(end) => text[..end].to_owned(),
+        None => text,
     }
 }
 
@@ -100,13 +161,36 @@ fn log(path: &Path, message: &str, output: &mut Output<'_>) {
         .open(path)
         .and_then(|mut file| file.write_all(text.as_bytes()));
     if let Err(error) = result {
-        let reason = error.to_string();
-        let reason = reason.split(" (os error").next().unwrap_or(&reason);
         let _ = writeln!(
             output.stderr,
-            "Display: can not write the log file `{}`: {reason}.",
-            path.display()
+            "Display: can not write the log file `{}`: {}.",
+            path.display(),
+            reason(&error)
         );
+    }
+}
+
+/// A writer whose bytes the tests read while other tasks write to it.
+#[cfg(test)]
+#[derive(Clone, Default)]
+pub(crate) struct SharedBuffer(Arc<Mutex<Vec<u8>>>);
+
+#[cfg(test)]
+impl SharedBuffer {
+    pub(crate) fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+}
+
+#[cfg(test)]
+impl Write for SharedBuffer {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(data);
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }
 
