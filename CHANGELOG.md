@@ -6,6 +6,8 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-02
+
 ### Added
 
 - The proxy takes packets to inject from a Rust program: `Proxy::injector`
@@ -17,6 +19,13 @@ project uses [Semantic Versioning](https://semver.org/).
   `Proxy::add_hook` and gets every event and parse error of both sides, the
   injected packets too, after they are forwarded. `Proxy::run` serves as the
   `proxy` command does, with the hooks.
+- Other programs, in any language, drive the proxy through `Proxy.control`, a
+  TCP address or `unix:` and a socket path. Each client sends one JSON command
+  per line, with the keys of an `Inject` key, to inject a packet into the
+  newest connection, and gets every packet that goes through the proxy as a
+  line of the `json_file` format. A command that can't be read is answered
+  with a `rejected` line. The proxy and `--check` warn when the control
+  listens outside this computer.
 - `print_parsed()` shows the result of `parse_packets()` as `parse()` does.
 
 ## [2.1.0] - 2026-12-02
@@ -191,7 +200,8 @@ project uses [Semantic Versioning](https://semver.org/).
 
 - First stable release.
 
-[Unreleased]: https://github.com/airvzxf/sniparinject/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/airvzxf/sniparinject/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/airvzxf/sniparinject/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/airvzxf/sniparinject/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/airvzxf/sniparinject/compare/v1.6.0...v2.0.0
 [1.6.0]: https://github.com/airvzxf/sniparinject/compare/v1.5.0...v1.6.0
