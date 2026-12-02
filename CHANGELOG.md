@@ -6,6 +6,13 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- The library reads the packets as structured events: `parse_packets()`
+  gives each packet with its id, title, length and the values of its structs,
+  both as read from the bytes and as the settings show them. The console text
+  is built from these events, and its output does not change.
+
 ## [2.0.0] - 2026-12-01
 
 ### Changed
