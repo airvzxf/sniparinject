@@ -1,5 +1,11 @@
 # SniParInject
 
+> **SniParInject moved to Rust.** 1.6.0 is the last release of the Python
+> package on PyPI, and no more releases will come here. From 2.0.0 it is one
+> Rust program: install it with `cargo install sniparinject`, or download the
+> static Linux executable from the [releases][releases]. The settings files
+> stay the same.
+
 It is the abbreviation of these three word: Sniffer, Parser and Inject.
 Intercept and read the network packets to find information about the game, but
 it could be useful for any network sniffer purpose. The injection is coming
@@ -28,9 +34,9 @@ need Python. It is built on the latest Ubuntu, so it needs a glibc at least as
 new as that one.
 
 ```bash
-sha256sum --check sniparinject-1.5.0-linux-x86_64.sha256
-chmod +x sniparinject-1.5.0-linux-x86_64
-./sniparinject-1.5.0-linux-x86_64 --version
+sha256sum --check sniparinject-1.6.0-linux-x86_64.sha256
+chmod +x sniparinject-1.6.0-linux-x86_64
+./sniparinject-1.6.0-linux-x86_64 --version
 ```
 
 To build it from the source, run `./script/executable-build.bash`: it writes
