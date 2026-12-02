@@ -7,6 +7,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
@@ -36,3 +39,28 @@ jobs:
 
       - name: Run the tests
         run: cargo test --locked
+
+      - name: Check the man pages
+        run: ./script/qa-man.bash
+
+      - name: Check the crate package
+        run: cargo package --locked
+
+  static:
+    name: Build the static executable
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build
+        run: ./script/build-static.bash
+
+      - name: Check the executable
+        run: ./script/check-static.bash
+
+      - name: Upload the executable
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sniparinject-linux-x86_64
+          path: dist/sniparinject-*

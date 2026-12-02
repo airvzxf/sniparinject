@@ -34,11 +34,11 @@ The text is JSON escaped, so the colors read as `\u001b[00;93;44m`.
 
 ## Update the corpus
 
-```bash
-script/corpus.py cases [--log NAME=PATH ...]   # write cases.jsonl
-script/corpus.py expected                      # write expected.jsonl
-```
+The corpus was recorded with the Python version, which ended with 1.6.0, and
+it is the reference of the parser now. `cargo test --test corpus` fails when
+the output of a case does not match its line in `expected.jsonl`.
 
-`--log` reads a `Display.log_file` log and replaces the cases of that name. The
-cases of other logs stay. `test/test_corpus.py` fails when `expected.jsonl`
-does not match the output of the parser.
+To add a case, add its input to `cases.jsonl` (and to `hand.yml` when it is a
+hand written case) and its output to `expected.jsonl`, on the same line
+number. Never change or remove a recorded case to make the test pass: a
+different output is a change of behaviour, and it goes in the changelog.

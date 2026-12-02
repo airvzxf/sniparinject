@@ -4,11 +4,10 @@ version = "2.0.0"
 edition = "2024"
 rust-version = "1.85"
 description = "Sniff, parse and inject the packets of a network game, with the protocol described in a YAML file."
-license-file = "LICENSE"
+license = "AGPL-3.0-or-later"
 repository = "https://github.com/airvzxf/sniparinject"
 readme = "README.md"
-publish = false
-include = ["/src/*.rs", "/LICENSE", "/README.md", "/Cargo.toml"]
+include = ["/src/*.rs", "/src/man/*", "/LICENSE", "/README.md", "/Cargo.toml"]
 
 [dependencies]
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
