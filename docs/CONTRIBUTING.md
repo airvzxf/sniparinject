@@ -2,10 +2,6 @@
 
 ❤ Contributions of this project are always welcome!
 
-Hi, all. I don't have a lot to say because this is a `Pre-alpha` version. I'll
-update this document when this application releases on version 3.x.x or 5.x.x,
-other option is if the community grow up then this document will be necessary.
-
 ## GitHub steps
 
 Follow this simple steps to start the adventure:
@@ -27,12 +23,14 @@ Follow this simple steps to start the adventure:
 
 ## Versioning and releases
 
-- Version nomenclature `v1.2.20210809.9ee26d8`, this is the description for
-  each `vMajorVersion.MinorVersion.Date.CommitID`.
-- Each developer works on his own fork.
-- Create a merge request directly to `main` branch.
-- If this project grows, I'll create the branches `dev` -> `beta` ->
-  `main`.
+- The versions follow [Semantic Versioning][semver]. A breaking change in the
+  settings keys, the command line or the Rust library needs a new major
+  version.
+- Fork the project and open the pull request against `main`.
+- Write the changes that the users notice under `Unreleased` in the
+  [changelog][changelog].
+- A GitHub release publishes the crate in crates.io and attaches the static
+  executable.
 
 ## Contact
 
@@ -41,11 +39,9 @@ this project is very small. My personal email is `israel.alberto.rv@gmail.com`.
 
 ## Build the application
 
-For developers, it has two options for build the code: Docker or locally.
-
 ### Docker
 
-This section is coming soon.
+`./script/build-static.bash` builds the static executable for Linux in `dist/`.
 
 ### Local
 
@@ -70,7 +66,7 @@ cargo test --locked
 `tests/corpus/` holds the output that the Python version recorded for 691
 parser inputs; read its `README.md` before changing the parser output.
 
-[new-issue]: https://github.com/airvzxf/bose-connect-app-linux/issues/new
+[new-issue]: https://github.com/airvzxf/sniparinject/issues/new
 
 [fork-a-repo]: https://help.github.com/articles/fork-a-repo/
 
@@ -79,6 +75,10 @@ parser inputs; read its `README.md` before changing the parser output.
 [contribute-github]: https://docs.github.com/en/github/collaborating-with-pull-requests
 
 [read-me]: ../README.md
+
+[semver]: https://semver.org/
+
+[changelog]: ../CHANGELOG.md
 
 [rust]: https://www.rust-lang.org/tools/install
 
