@@ -13,6 +13,7 @@ pub mod json;
 pub mod keyboard;
 pub mod packet;
 pub mod proxy;
+pub mod rules;
 pub mod settings;
 pub mod sniffer;
 pub mod structs;

@@ -2,16 +2,19 @@
 //! ways, print the game packets, and inject the packets of the `Inject`
 //! settings when their keys are pressed, or the packets that an [`Injector`]
 //! sends. Each [`Hook`] of the proxy sees the packets too, and the clients
-//! of the `Proxy.control` socket can inject and watch them.
+//! of the `Proxy.control` socket can inject and watch them. The `Rules`
+//! settings answer them without a program.
 
 use std::fmt::Write as _;
 use std::mem;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
+use tokio::time::MissedTickBehavior;
 
 use crate::control::{self, Broadcast, ControlAddress, ControlListener};
 use crate::display::{Console, reason, report, write_json};
@@ -19,6 +22,7 @@ use crate::game::{complete_length, parse_packets, print_parsed};
 use crate::inject::{Injection, Side, build_injections, pack_packet};
 use crate::keyboard::{self, Combinations, KeyEvent};
 use crate::packet::{self, ParseError, Parsed};
+use crate::rules::{Engine, Rule, RuleHook, TICK, build_rules};
 use crate::settings::{LiveSettings, Settings};
 use crate::sniffer::parse_port;
 use crate::validate::{control_warning, parse_control, parse_listen};
@@ -34,6 +38,7 @@ pub struct Proxy {
     control: Option<ControlAddress>,
     server: (String, u16),
     injections: Vec<Injection>,
+    rules: Vec<Rule>,
     device: Option<PathBuf>,
     requests: UnboundedSender<Request>,
     received: UnboundedReceiver<Request>,
@@ -137,24 +142,37 @@ impl Injector {
     pub fn send(&self, side: Side, payload: Payload) -> Result<(), String> {
         self.requests
             .send(Request {
+                connection: None,
                 source: self.name.clone(),
                 side,
                 payload,
             })
             .map_err(|_| "Inject: the proxy has stopped.".to_owned())
     }
+
+    /// Send the packet of a rule on the connection that made it run.
+    pub(crate) fn send_on(&self, connection: u64, rule: &str, side: Side, data: Vec<u8>) {
+        let _ = self.requests.send(Request {
+            connection: Some(connection),
+            source: format!("{} {rule}", self.name),
+            side,
+            payload: Payload::Raw(data),
+        });
+    }
 }
 
 /// A packet to inject and who sent it.
 #[derive(Debug)]
 struct Request {
+    /// The connection of the packet, or the newest one.
+    connection: Option<u64>,
     source: String,
     side: Side,
     payload: Payload,
 }
 
 impl Proxy {
-    /// Read the `Proxy`, `Server` and `Inject` settings.
+    /// Read the `Proxy`, `Server`, `Inject` and `Rules` settings.
     ///
     /// # Errors
     ///
@@ -175,6 +193,7 @@ impl Proxy {
             return Err("Error: The server port is missing.".to_owned());
         };
         let injections = build_injections(root).map_err(|problems| problems.join("\n"))?;
+        let rules = build_rules(root).map_err(|problems| problems.join("\n"))?;
         let device = root
             .get_str("Inject")
             .unwrap_or(&Value::None)
@@ -190,6 +209,7 @@ impl Proxy {
             control,
             server: (ip, port),
             injections,
+            rules,
             device,
             requests,
             received,
@@ -232,6 +252,13 @@ impl Proxy {
             }
             text.push('\n');
         }
+        if !self.rules.is_empty() {
+            text.push_str("=== Rules ===\n");
+            for rule in &self.rules {
+                let _ = writeln!(text, "{rule}");
+            }
+            text.push('\n');
+        }
         text
     }
 
@@ -250,23 +277,16 @@ impl Proxy {
         mut keys: UnboundedReceiver<KeyEvent>,
     ) -> Result<(), String> {
         let mut combinations = Combinations::new(&self.injections)?;
-        if let Some(address) = &self.control {
-            let listener = ControlListener::bind(address).await?;
-            if let Some(warning) = control_warning(self.settings.root()) {
-                console.with(|output| {
-                    let _ = writeln!(output.stderr, "{warning}");
-                });
-            }
-            let broadcast = Broadcast::new();
-            tokio::spawn(control::serve(
-                listener,
-                self.injector("control"),
-                broadcast.0.clone(),
-                self.settings.clone(),
-                console.clone(),
-            ));
-            self.hooks.push(Box::new(broadcast));
-        }
+        self.start_control(&console).await?;
+        let engine = Arc::new(Mutex::new(Engine::new(
+            self.settings.clone(),
+            mem::take(&mut self.rules),
+            self.injector("rule"),
+            console.clone(),
+        )));
+        self.hooks.push(Box::new(RuleHook(engine.clone())));
+        let mut ticks = tokio::time::interval(TICK);
+        ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let Self {
             settings,
             server,
@@ -278,12 +298,26 @@ impl Proxy {
         let hooks: Hooks = Arc::new(Mutex::new(hooks));
         let mut live = LiveSettings::new(settings.clone());
         let (events, mut connection_events) = mpsc::unbounded_channel();
-        let mut current: Option<Connection> = None;
+        let mut connections: Vec<Connection> = Vec::new();
+        let mut newest: Option<u64> = None;
         let mut next_id = 0_u64;
         let mut reading_keys = true;
 
         loop {
             tokio::select! {
+                // A connection must be known before the packets that a hook
+                // or a rule sends to it.
+                biased;
+                Some(event) = connection_events.recv() => match event {
+                    Event::Opened(connection) => {
+                        newest = Some(connection.id);
+                        connections.push(connection);
+                    }
+                    Event::Closed(id) => {
+                        connections.retain(|connection| connection.id != id);
+                        newest = newest.filter(|newest| *newest != id);
+                    }
+                },
                 accepted = listener.accept() => match accepted {
                     Ok((client, _)) => {
                         next_id += 1;
@@ -301,32 +335,58 @@ impl Proxy {
                         let _ = writeln!(output.stderr, "Proxy: can not accept a client: {}", reason(&error));
                     }),
                 },
-                Some(event) = connection_events.recv() => match event {
-                    Event::Opened(connection) => current = Some(connection),
-                    Event::Closed(id) => {
-                        if current.as_ref().is_some_and(|connection| connection.id == id) {
-                            current = None;
-                        }
-                    }
-                },
                 Some(request) = received.recv() => {
-                    inject(&request, current.as_ref(), live.current(), &console);
+                    let id = request.connection.or(newest);
+                    let connection = connections.iter().find(|connection| Some(connection.id) == id);
+                    inject(&request, connection, live.current(), &console);
+                }
+                _ = ticks.tick(), if newest.is_some() => {
+                    if let Some(id) = newest {
+                        engine
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .tick(id, Instant::now());
+                    }
                 }
                 key = keys.recv(), if reading_keys => match key {
                     Some(key) => {
                         for injection in combinations.handle(key) {
                             let request = Request {
+                                connection: None,
                                 source: injection.keys.clone(),
                                 side: injection.side,
                                 payload: Payload::Raw(injection.data.clone()),
                             };
-                            inject(&request, current.as_ref(), live.current(), &console);
+                            let connection = connections.iter().find(|connection| Some(connection.id) == newest);
+                            inject(&request, connection, live.current(), &console);
                         }
                     }
                     None => reading_keys = false,
                 },
             }
         }
+    }
+
+    /// Listen for the `Proxy.control` clients, if the settings have it.
+    async fn start_control(&mut self, console: &Console) -> Result<(), String> {
+        if let Some(address) = &self.control {
+            let listener = ControlListener::bind(address).await?;
+            if let Some(warning) = control_warning(self.settings.root()) {
+                console.with(|output| {
+                    let _ = writeln!(output.stderr, "{warning}");
+                });
+            }
+            let broadcast = Broadcast::new();
+            tokio::spawn(control::serve(
+                listener,
+                self.injector("control"),
+                broadcast.0.clone(),
+                self.settings.clone(),
+                console.clone(),
+            ));
+            self.hooks.push(Box::new(broadcast));
+        }
+        Ok(())
     }
 
     /// Print the summary, listen, read the keys of the injections, and
@@ -372,7 +432,7 @@ pub fn run(settings: Settings) -> Result<(), String> {
     Proxy::new(settings)?.run()
 }
 
-/// The newest connection, where the injections go.
+/// A connection, where the injections go.
 struct Connection {
     id: u64,
     node: UnboundedSender<Vec<u8>>,
@@ -936,6 +996,44 @@ Game:
                 && lines[1].ends_with(r#","injected":true}"#),
             "{json}"
         );
+    }
+
+    #[tokio::test]
+    async fn the_rules_answer_the_packets_and_the_clock() {
+        let (console, stdout, _) = console();
+        let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let server_port = server.local_addr().unwrap().port();
+        let rules = "\
+Rules:
+  answer:
+    when: {side: host, packet: 0x80, fields: {ID: 15}}
+    inject: {side: host, packet: 0x80, values: ['{ID}']}
+  awake:
+    every: 0.1
+    once: Yes
+    inject: {side: node, raw: 7d 00}
+";
+        let (port, _keys, _injector) = start_proxy(settings(server_port, rules), &console).await;
+        let mut first = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let (mut first_server, _) = server.accept().await.unwrap();
+        let mut awake = [0; 2];
+        first_server.read_exact(&mut awake).await.unwrap();
+        assert_eq!(awake, [0x7d, 0x00]);
+
+        // The answer goes to the connection of the packet, not the newest,
+        // and does not run the rule again.
+        let _second = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let (mut second_server, _) = server.accept().await.unwrap();
+        second_server.read_exact(&mut awake).await.unwrap();
+        let packet = [0x80, 0x00, 0x0f, 0x00, 0x00, 0x00];
+        first_server.write_all(&packet).await.unwrap();
+        let mut received = [0; 12];
+        first.read_exact(&mut received).await.unwrap();
+        assert_eq!(received, [packet, packet].concat()[..]);
+        wait_for(&stdout, "Inject: rule answer -> host 80 00 0f 00 00 00\n").await;
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        assert_eq!(stdout.text().matches("rule answer").count(), 1);
+        assert_eq!(stdout.text().matches("rule awake").count(), 2);
     }
 
     /// Writes down what it sees, for the tests.

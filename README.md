@@ -201,6 +201,38 @@ nc 127.0.0.1 7777
 A command that can't be read gets a line with `"type": "rejected"`, its
 `message` and the `command`.
 
+### Rules
+
+A `Rules` section makes the proxy react by itself, without a program. A rule
+runs `when` a packet goes through, or `every` some seconds, and then it
+injects packets (with the keys of an `Inject` key) or prints a `log` message:
+
+```yaml
+Rules:
+  pick up the acorns:
+    when:
+      side: host
+      packet: 0x9e
+      fields:
+        Kind: Acorn
+    cooldown: 0.5
+    inject:
+      side: node
+      packet: 0x9f
+      values: ['{ID}']
+    log: Acorn {ID} picked up
+  stay awake:
+    every: 30
+    inject: {side: node, raw: 7d 00}
+```
+
+`'{ID}'` is the value of the field `ID` of the packet that matched. Under
+`fields`, a field can be a value, a list of values, `{min: 10, max: 20}` or
+`{regex: ^Acorn}`. `cooldown` is the rest between two runs in seconds, and
+`once: Yes` runs the rule once per connection. The injected packets don't run
+any rule, and a rule runs at most 20 times per second. Edit the rules while
+the proxy runs: they are read again when the file changes.
+
 ### Example
 
 This example is for the game `Mana Plus`.

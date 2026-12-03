@@ -11,6 +11,7 @@ use fancy_regex::Regex;
 
 use crate::control::ControlAddress;
 use crate::inject::{build_injections, key_codes, parse_keys};
+use crate::rules::build_rules;
 use crate::structs::{REPEAT_TYPE, REST_SIZE, StructType};
 use crate::value::{EMPTY_MAP, Map, Value};
 
@@ -50,6 +51,7 @@ pub fn validate_settings(settings: &Value) -> Result<(), String> {
 
     check_proxy(settings, server, &mut problems);
     check_inject(settings, &mut problems);
+    check_rules(settings, &mut problems);
     let game = check_mapping(settings, "Game", &mut problems, true, "");
     let has_side = |side: &str| game.get_str(side).is_some_and(Value::truthy);
     if settings.get_str("Game").is_some() && !has_side("host") && !has_side("node") {
@@ -235,6 +237,19 @@ fn check_inject(settings: &Map, problems: &mut Vec<String>) {
                 }
             }
         }
+    }
+}
+
+/// Check the `Rules` settings, which also work through the proxy.
+fn check_rules(settings: &Map, problems: &mut Vec<String>) {
+    if settings.get_str("Rules").is_none() {
+        return;
+    }
+    if settings.get_str("Proxy").is_none() {
+        problems.push("Rules needs the Proxy settings, the rules run in it.".to_owned());
+    }
+    if let Err(found) = build_rules(settings) {
+        problems.extend(found);
     }
 }
 
@@ -544,6 +559,20 @@ Game:
             "{name: Items, type: repeat, size: rest, structs: [{type: unsigned int}, {type: short}]}",
         );
         assert_eq!(check(&repeat), Ok(()));
+    }
+
+    #[test]
+    fn rules_problems() {
+        let rules = "\nRules: {a: {every: 1, log: x}}";
+        assert_eq!(check(&format!("{VALID}\nProxy:{rules}")), Ok(()));
+        assert_eq!(
+            problem(&format!("{VALID}{rules}")),
+            "Rules needs the Proxy settings, the rules run in it."
+        );
+        assert_eq!(
+            problem(&format!("{VALID}\nProxy:\nRules: {{a: 1}}")),
+            "Rules.a must be a mapping."
+        );
     }
 
     #[test]

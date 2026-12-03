@@ -20,6 +20,17 @@ Inject:
       raw: \fIhexadecimal bytes\fP
       packet: \fIpacket id\fP
       values: \fIlist\fP
+Rules:
+  \fIrule name\fP:
+    when:
+      side: host | node
+      packet: \fIpacket id\fP
+      fields: \fImapping\fP
+    every: \fIseconds\fP
+    cooldown: \fIseconds\fP
+    once: Yes | No
+    inject: \fIpackets\fP
+    log: \fItext\fP
 Display:
   include: \fIpatterns\fP
   exclude: \fIpatterns\fP
@@ -299,6 +310,87 @@ Inject:
       side: node
       raw: 7d 00
 .EE
+.SH RULES
+With a
+.B Rules
+mapping, the proxy reacts to the packets by itself, so it needs the
+.B Proxy
+section.
+Each key is the name of a rule, with
+.B when
+or
+.BR every ,
+and
+.BR inject ,
+.B log
+or both.
+The packets that the proxy injects do not run any rule, and a rule runs at
+most 20 times in one second.
+The rules are read again when the settings file changes; while the new ones
+have a problem, it is printed and the earlier rules stay.
+.TP
+.BI when: " mapping"
+Run the rule when the
+.B host
+or the
+.BR node ,
+the
+.BR side ,
+sends the
+.BR packet ,
+an id of its actions, and all its
+.B fields
+match.
+Each key of
+.B fields
+is the name of a struct, and its value is one value or a list of values, as
+read from the packet or as printed, or a mapping with the numbers
+.B min
+and
+.B max
+or with a
+.B regex
+for the printed value.
+The structs of a
+.B repeat
+struct can not be used.
+.TP
+.BI every: " seconds"
+Run the rule each time these seconds pass on the newest connection, from 0.1.
+.TP
+.BI cooldown: " seconds"
+The least time between two runs of the rule.
+.TP
+.B once: Yes
+Run the rule only once on each connection.
+.TP
+.BI inject: " packets"
+A packet, or a list of packets, with the
+.B side
+and the
+.B raw
+or
+.B packet
+and
+.B values
+of an
+.B Inject
+key.
+A value
+.B \(aq{\fIname\fP}\(aq
+is the value of that struct in the packet that matched; inside a longer text
+it is the printed value.
+Write
+.B {{
+and
+.B }}
+for plain braces.
+The packet goes on the connection of the packet that matched.
+.TP
+.BI log: " text"
+Print a message, with the same
+.BI { name }
+places.
 .SH DISPLAY
 The optional
 .B Display
