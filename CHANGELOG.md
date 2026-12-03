@@ -6,6 +6,10 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- The README says that the project is for educational purposes.
+
 ### Fixed
 
 - The README shows the preview of the terminal recording again.
