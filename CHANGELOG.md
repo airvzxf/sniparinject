@@ -13,6 +13,8 @@ project uses [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - The README shows the preview of the terminal recording again.
+- The proxy uses the changed settings for the control clients and the game
+  connections that start after the change, not the settings of its start.
 
 ## [2.3.1] - 2026-12-03
 
