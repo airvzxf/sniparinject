@@ -7,6 +7,7 @@
 
 pub mod control;
 pub mod display;
+pub mod filter;
 pub mod game;
 pub mod inject;
 pub mod json;
@@ -24,6 +25,7 @@ pub mod value;
 mod yaml;
 
 pub use display::Output;
+pub use filter::{Filter, Verdict};
 pub use game::{complete_length, parse, parse_packets, print_parsed};
 pub use packet::{Content, Event, Field, Item, Packet, ParseError, Parsed, UnknownPacket};
 pub use settings::Settings;

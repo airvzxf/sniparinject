@@ -7,7 +7,12 @@
 //! > {"side": "node", "packet": 125, "values": []}
 //! > {"side": "host", "raw": "7d 00"}
 //! < {"time":"2026-12-02 10:00:00.000","type":"packet","side":"node","id":125,…,"injected":true}
+//! > {"rule": "quiet", "when": {"side": "host", "packet": 141}, "drop": true}
+//! > {"remove": "quiet"}
 //! ```
+//!
+//! A `rule` command adds a rule with the keys of the `Rules` settings, which
+//! the proxy runs until the client removes it or leaves.
 //!
 //! A command that can not be read is answered with a line of `"type":
 //! "rejected"`, its `message` and the `command`, and is reported on the
@@ -17,6 +22,7 @@ use std::fmt;
 use std::io;
 use std::os::unix::fs::FileTypeExt;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Value as Json, json};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
@@ -25,9 +31,10 @@ use tokio::sync::broadcast::{self, error::RecvError};
 
 use crate::display::{Console, now, reason};
 use crate::inject::{Side, pack, parse_raw};
-use crate::json::{error_line, event_line};
+use crate::json::{error_line, marked_line};
 use crate::packet::{Event, ParseError};
 use crate::proxy::{Hook, Injector, Payload, Seen};
+use crate::rules::{Engine, Rule, build_rule};
 use crate::settings::{LiveSettings, Settings};
 use crate::value::{Map, Value};
 
@@ -114,7 +121,9 @@ impl Broadcast {
 impl Hook for Broadcast {
     fn on_event(&mut self, event: &Event, seen: &Seen) {
         if event.display() && self.0.receiver_count() > 0 {
-            let _ = self.0.send(event_line(event, &now(), seen.injected));
+            let _ = self
+                .0
+                .send(marked_line(event, &now(), seen.injected, seen.dropped));
         }
     }
 
@@ -130,16 +139,24 @@ impl Hook for Broadcast {
 pub(crate) async fn serve(
     listener: ControlListener,
     injector: Injector,
+    engine: Arc<Mutex<Engine>>,
     events: broadcast::Sender<String>,
     settings: Settings,
     console: Console,
 ) {
+    let mut id = 0;
     loop {
         match listener.accept().await {
             Ok(stream) => {
+                id += 1;
+                let rules = ClientRules {
+                    client: id,
+                    engine: engine.clone(),
+                };
                 tokio::spawn(client(
                     stream,
                     injector.clone(),
+                    rules,
                     events.subscribe(),
                     settings.clone(),
                     console.clone(),
@@ -156,11 +173,39 @@ pub(crate) async fn serve(
     }
 }
 
+/// The rules of a client, removed when it leaves.
+struct ClientRules {
+    client: u64,
+    engine: Arc<Mutex<Engine>>,
+}
+
+impl ClientRules {
+    fn with<R>(&self, change: impl FnOnce(&mut Engine, u64) -> R) -> R {
+        let mut engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
+        change(&mut engine, self.client)
+    }
+}
+
+impl Drop for ClientRules {
+    fn drop(&mut self) {
+        self.with(Engine::leave);
+    }
+}
+
+/// What a client asks for.
+#[derive(Debug)]
+enum Command {
+    Inject(Side, Vec<u8>),
+    Rule(Box<Rule>),
+    Remove(String),
+}
+
 /// Read the commands of a client and write the packets to it, until it
 /// leaves. A client that ends its commands still gets the packets.
 async fn client(
     stream: Box<dyn Stream>,
     injector: Injector,
+    rules: ClientRules,
     mut events: broadcast::Receiver<String>,
     settings: Settings,
     console: Console,
@@ -173,13 +218,10 @@ async fn client(
         let line = tokio::select! {
             line = lines.next_line(), if reading => match line {
                 Ok(Some(line)) if line.trim().is_empty() => continue,
-                Ok(Some(line)) => match command(settings.current().root().as_map(), &line) {
-                    Ok((side, data)) => {
-                        if injector.send(side, Payload::Raw(data)).is_err() {
-                            return;
-                        }
-                        continue;
-                    }
+                Ok(Some(line)) => match command(settings.current().root().as_map(), &line)
+                    .and_then(|command| run(command, &injector, &rules))
+                {
+                    Ok(()) => continue,
                     Err(message) => {
                         console.with(|output| {
                             let _ = writeln!(output.stderr, "Control: {message}");
@@ -214,14 +256,42 @@ async fn client(
     }
 }
 
-/// Read a command: where the packet goes and its bytes, from `raw` or from
-/// the `packet` and `values` of an action of the settings.
-fn command(settings: &Map, line: &str) -> Result<(Side, Vec<u8>), String> {
+/// Do what a client asks for.
+fn run(command: Command, injector: &Injector, rules: &ClientRules) -> Result<(), String> {
+    match command {
+        Command::Inject(side, data) => injector.send(side, Payload::Raw(data)),
+        Command::Rule(rule) => {
+            rules.with(|engine, client| engine.add(client, *rule));
+            Ok(())
+        }
+        Command::Remove(name) => {
+            if rules.with(|engine, client| engine.remove(client, &name)) {
+                Ok(())
+            } else {
+                Err(format!(
+                    "Command.remove `{name}` is not a rule of this client."
+                ))
+            }
+        }
+    }
+}
+
+/// Read a command: a rule to add or to remove, or a packet to inject, from
+/// `raw` or from the `packet` and `values` of an action of the settings.
+fn command(settings: &Map, line: &str) -> Result<Command, String> {
     let json: Json = serde_json::from_str(line)
         .map_err(|error| format!("Command `{line}` is not valid JSON: {error}."))?;
     let Value::Map(command) = from_json(&json) else {
         return Err(format!("Command `{line}` must be a JSON object."));
     };
+
+    if let Some(name) = command.get_str("remove") {
+        return Ok(Command::Remove(name.py_str()));
+    }
+    if let Some(name) = command.get_str("rule") {
+        return build_rule(settings, name, &Value::Map(command.clone()))
+            .map(|rule| Command::Rule(Box::new(rule)));
+    }
 
     let side_value = command.get_str("side");
     let Some(side) = Side::from_value(side_value) else {
@@ -233,7 +303,7 @@ fn command(settings: &Map, line: &str) -> Result<(Side, Vec<u8>), String> {
         (None, Some(id)) => pack(settings, "Command", side, id, command.get_str("values"))?,
         _ => return Err("Command needs `raw` or `packet`, not both.".to_owned()),
     };
-    Ok((side, data))
+    Ok(Command::Inject(side, data))
 }
 
 /// A JSON value as a value of the settings.
@@ -282,7 +352,10 @@ Game:
 
     fn read(line: &str) -> Result<(Side, Vec<u8>), String> {
         let settings = crate::yaml::load(GAME).unwrap();
-        command(settings.as_map(), line)
+        command(settings.as_map(), line).map(|command| match command {
+            Command::Inject(side, data) => (side, data),
+            other => panic!("{other:?}"),
+        })
     }
 
     #[test]

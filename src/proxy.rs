@@ -3,7 +3,8 @@
 //! settings when their keys are pressed, or the packets that an [`Injector`]
 //! sends. Each [`Hook`] of the proxy sees the packets too, and the clients
 //! of the `Proxy.control` socket can inject and watch them. The `Rules`
-//! settings answer them without a program.
+//! settings answer them without a program. A [`Filter`] or a rule can drop
+//! or change the packets on their way.
 
 use std::fmt::Write as _;
 use std::mem;
@@ -17,8 +18,9 @@ use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::time::MissedTickBehavior;
 
 use crate::control::{self, Broadcast, ControlAddress, ControlListener};
-use crate::display::{Console, reason, report, write_json};
-use crate::game::{complete_length, parse_packets, print_parsed};
+use crate::display::{Console, reason, report, show, write_json, write_marked_json};
+use crate::filter::{Filter, Filters, Verdict};
+use crate::game::{packet_sizes, parse_packets, print_parsed, show_parsed};
 use crate::inject::{Injection, Side, build_injections, pack_packet};
 use crate::keyboard::{self, Combinations, KeyEvent};
 use crate::packet::{self, ParseError, Parsed};
@@ -43,6 +45,7 @@ pub struct Proxy {
     requests: UnboundedSender<Request>,
     received: UnboundedReceiver<Request>,
     hooks: Vec<Box<dyn Hook>>,
+    filters: Vec<Box<dyn Filter>>,
 }
 
 /// Watches the packets that go through the proxy, from both sides, the
@@ -51,8 +54,9 @@ pub struct Proxy {
 /// A hook sees every event of the parser, also the packets that the
 /// `display_message` settings hide: [`packet::Event::display`] tells which
 /// ones the console shows. The proxy calls a hook after it forwards the
-/// packets, so a hook can not change or hold back the traffic; to answer a
-/// packet, keep an [`Injector`] of the proxy in the hook and send with it.
+/// packets, so a hook can not change or hold back the traffic, as a
+/// [`Filter`] does; to answer a packet, keep an [`Injector`] of the proxy in
+/// the hook and send with it.
 ///
 /// The hooks run on the task that forwards the bytes, one call at a time:
 /// return quickly, and hand any slow work to another task or thread.
@@ -102,10 +106,17 @@ pub struct Seen {
     /// The proxy injected the packets: they came from the `Inject` keys or
     /// from an [`Injector`], not from the client or the server.
     pub injected: bool,
+    /// A filter or a rule did not let the packet through as it was. When it
+    /// changed the packet, the new one comes next, as injected.
+    pub dropped: bool,
 }
 
-/// The hooks of a proxy, shared by its connections.
-type Hooks = Arc<Mutex<Vec<Box<dyn Hook>>>>;
+/// The hooks and the filters of a proxy, shared by its connections.
+#[derive(Clone, Default)]
+struct Hooks {
+    hooks: Arc<Mutex<Vec<Box<dyn Hook>>>>,
+    filters: Arc<Filters>,
+}
 
 /// A packet for the proxy to inject.
 #[derive(Clone, Debug)]
@@ -214,12 +225,18 @@ impl Proxy {
             requests,
             received,
             hooks: Vec::new(),
+            filters: Vec::new(),
         })
     }
 
     /// Add a hook that sees the packets while the proxy serves.
     pub fn add_hook(&mut self, hook: impl Hook + 'static) {
         self.hooks.push(Box::new(hook));
+    }
+
+    /// Add a filter that decides about the packets while the proxy serves.
+    pub fn add_filter(&mut self, filter: impl Filter + 'static) {
+        self.filters.push(Box::new(filter));
     }
 
     /// An injector of packets for this proxy, to use while it serves. The
@@ -277,13 +294,13 @@ impl Proxy {
         mut keys: UnboundedReceiver<KeyEvent>,
     ) -> Result<(), String> {
         let mut combinations = Combinations::new(&self.injections)?;
-        self.start_control(&console).await?;
         let engine = Arc::new(Mutex::new(Engine::new(
             self.settings.clone(),
             mem::take(&mut self.rules),
             self.injector("rule"),
             console.clone(),
         )));
+        self.start_control(&console, &engine).await?;
         self.hooks.push(Box::new(RuleHook(engine.clone())));
         let mut ticks = tokio::time::interval(TICK);
         ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -293,9 +310,16 @@ impl Proxy {
             requests: _requests,
             mut received,
             hooks,
+            filters,
             ..
         } = self;
-        let hooks: Hooks = Arc::new(Mutex::new(hooks));
+        let hooks = Hooks {
+            hooks: Arc::new(Mutex::new(hooks)),
+            filters: Arc::new(Filters {
+                rules: Some(engine.clone()),
+                program: Mutex::new(filters),
+            }),
+        };
         let mut live = LiveSettings::new(settings.clone());
         let (events, mut connection_events) = mpsc::unbounded_channel();
         let mut connections: Vec<Connection> = Vec::new();
@@ -368,7 +392,11 @@ impl Proxy {
     }
 
     /// Listen for the `Proxy.control` clients, if the settings have it.
-    async fn start_control(&mut self, console: &Console) -> Result<(), String> {
+    async fn start_control(
+        &mut self,
+        console: &Console,
+        engine: &Arc<Mutex<Engine>>,
+    ) -> Result<(), String> {
         if let Some(address) = &self.control {
             let listener = ControlListener::bind(address).await?;
             if let Some(warning) = control_warning(self.settings.root()) {
@@ -380,6 +408,7 @@ impl Proxy {
             tokio::spawn(control::serve(
                 listener,
                 self.injector("control"),
+                engine.clone(),
                 broadcast.0.clone(),
                 self.settings.clone(),
                 console.clone(),
@@ -540,7 +569,8 @@ async fn connect(
 
 /// One direction of a connection: the bytes read from one side are written
 /// to the other side as they arrive, and parsed once they make complete game
-/// packets. Injected packets go between two game packets, and go to the
+/// packets. Only the packets that a filter can decide about wait until they
+/// are complete. Injected packets go between two game packets, and go to the
 /// JSON file and the hooks marked as injected.
 struct Direction {
     connection: u64,
@@ -548,8 +578,17 @@ struct Direction {
     settings: LiveSettings,
     console: Console,
     hooks: Hooks,
+    /// The bytes of the packet that is not complete yet.
     buffer: Vec<u8>,
+    /// How many bytes of the buffer were written already.
+    sent: usize,
     pending: Vec<u8>,
+}
+
+/// Complete game packets, and what the filters decided about them.
+struct Batch {
+    data: Vec<u8>,
+    verdict: Verdict,
 }
 
 impl Direction {
@@ -567,6 +606,7 @@ impl Direction {
             console: console.clone(),
             hooks: hooks.clone(),
             buffer: Vec::new(),
+            sent: 0,
             pending: Vec::new(),
         }
     }
@@ -588,11 +628,14 @@ impl Direction {
                         Ok(0) | Err(_) => break,
                         Ok(size) => size,
                     };
-                    if writer.write_all(&data[..size]).await.is_err() {
+                    let (output, batches) = self.take(&data[..size]);
+                    if writer.write_all(&output).await.is_err() {
                         break;
                     }
-                    self.parse(&data[..size]);
-                    if !self.pending.is_empty() && self.buffer.is_empty() {
+                    for batch in &batches {
+                        self.record(batch);
+                    }
+                    if !self.pending.is_empty() && self.sent == 0 {
                         let pending = mem::take(&mut self.pending);
                         if writer.write_all(&pending).await.is_err() {
                             break;
@@ -604,7 +647,7 @@ impl Direction {
                     // When the forwarded bytes end in the middle of a game
                     // packet, the packet waits until that game packet is
                     // complete, so the real traffic is never split.
-                    Some(packet) if !self.buffer.is_empty() => self.pending.extend(packet),
+                    Some(packet) if self.sent > 0 => self.pending.extend(packet),
                     Some(packet) => {
                         if writer.write_all(&packet).await.is_err() {
                             break;
@@ -615,24 +658,95 @@ impl Direction {
                 },
             }
         }
+        // A packet that never was complete goes as it is.
+        let _ = writer.write_all(&self.buffer[self.sent..]).await;
         let _ = writer.shutdown().await;
     }
 
-    /// Add the bytes to the buffer, print its complete game packets and show
-    /// them to the hooks. An incomplete packet at the end waits for the next
-    /// bytes.
-    fn parse(&mut self, data: &[u8]) {
+    /// Add the bytes to the buffer and take its complete game packets out. It
+    /// gives the bytes to write now, and the packets to record after that.
+    fn take(&mut self, data: &[u8]) -> (Vec<u8>, Vec<Batch>) {
         self.buffer.extend_from_slice(data);
+        let seen = self.seen(false, false);
+        let filters = &self.hooks.filters;
         let settings = self.settings.current();
-        let size = complete_length(settings, self.is_host, &self.buffer);
-        if size == 0 {
-            return;
+        let mut output = Vec::with_capacity(self.buffer.len());
+        let mut batches: Vec<Batch> = Vec::new();
+        let mut start = 0;
+        for size in packet_sizes(settings, self.is_host, &self.buffer) {
+            let packet = &self.buffer[start..start + size];
+            start += size;
+            // It is too late to decide about a packet that was partly sent.
+            let sent = self.sent.min(size);
+            self.sent -= sent;
+            let verdict = if sent > 0 {
+                Verdict::Forward
+            } else {
+                filters.decide(settings, self.is_host, packet, &seen)
+            };
+            match &verdict {
+                Verdict::Forward => output.extend_from_slice(&packet[sent..]),
+                Verdict::Drop => {}
+                Verdict::Replace(new) => output.extend_from_slice(new),
+            }
+            match batches.last_mut() {
+                Some(last) if last.verdict == Verdict::Forward && verdict == Verdict::Forward => {
+                    last.data.extend_from_slice(packet);
+                }
+                _ => batches.push(Batch {
+                    data: packet.to_vec(),
+                    verdict,
+                }),
+            }
         }
-        let packets: Vec<u8> = self.buffer.drain(..size).collect();
-        let parsed = parse_packets(settings, self.is_host, &packets);
-        self.console
-            .with(|output| print_parsed(settings, &parsed, output));
-        self.call_hooks(&parsed, false);
+        self.buffer.drain(..start);
+        if !self.buffer.is_empty() && (self.sent > 0 || !filters.hold(self.is_host, &self.buffer)) {
+            output.extend_from_slice(&self.buffer[self.sent..]);
+            self.sent = self.buffer.len();
+        }
+        (output, batches)
+    }
+
+    /// Print the packets, write them to the JSON file and show them to the
+    /// hooks, with what the filters did.
+    fn record(&mut self, batch: &Batch) {
+        let is_host = self.is_host;
+        let settings = self.settings.current();
+        let parsed = parse_packets(settings, is_host, &batch.data);
+        let (action, data) = match &batch.verdict {
+            Verdict::Forward => {
+                self.console
+                    .with(|output| print_parsed(settings, &parsed, output));
+                self.call_hooks(&parsed, self.seen(false, false));
+                return;
+            }
+            Verdict::Drop => ("dropped", &batch.data),
+            Verdict::Replace(new) => ("changed to", new),
+        };
+        let side = if is_host { Side::Host } else { Side::Node };
+        let mut message = format!("Filter: {action} {}", side.name());
+        for byte in data {
+            let _ = write!(message, " {byte:02x}");
+        }
+        self.console.with(|output| {
+            show_parsed(settings, &parsed, output);
+            write_marked_json(settings, &parsed, false, true, output);
+            if parsed.events.iter().any(packet::Event::display) {
+                show(settings, &message, output);
+            }
+        });
+        self.call_hooks(&parsed, self.seen(false, true));
+        if let Verdict::Replace(new) = &batch.verdict {
+            self.record_injected(new);
+        }
+    }
+
+    fn seen(&self, injected: bool, dropped: bool) -> Seen {
+        Seen {
+            connection: self.connection,
+            injected,
+            dropped,
+        }
     }
 
     /// Write the injected packets to the JSON file, marked as injected, and
@@ -642,19 +756,19 @@ impl Direction {
         let parsed = parse_packets(settings, self.is_host, packets);
         self.console
             .with(|output| write_json(settings, &parsed, true, output));
-        self.call_hooks(&parsed, true);
+        self.call_hooks(&parsed, self.seen(true, false));
     }
 
     /// Show the events of a parse to every hook, in order.
-    fn call_hooks(&self, parsed: &Parsed, injected: bool) {
-        let mut hooks = self.hooks.lock().unwrap_or_else(PoisonError::into_inner);
+    fn call_hooks(&self, parsed: &Parsed, seen: Seen) {
+        let mut hooks = self
+            .hooks
+            .hooks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if hooks.is_empty() {
             return;
         }
-        let seen = Seen {
-            connection: self.connection,
-            injected,
-        };
         for hook in hooks.iter_mut() {
             for event in &parsed.events {
                 hook.on_event(event, &seen);
@@ -1063,7 +1177,11 @@ Rules:
     impl Recorder {
         fn write(&self, line: &str, seen: &Seen) {
             let mut lines = self.0.lock().unwrap();
-            lines.push(format!("{line} | {} {}", seen.connection, seen.injected));
+            let dropped = if seen.dropped { " dropped" } else { "" };
+            lines.push(format!(
+                "{line} | {} {}{dropped}",
+                seen.connection, seen.injected
+            ));
         }
     }
 
@@ -1108,12 +1226,153 @@ Rules:
         assert_eq!(*second.lock().unwrap(), first);
     }
 
+    /// Drops the packets of the ID 1 and changes the ID 2 to 3.
+    struct Pick;
+
+    impl Filter for Pick {
+        fn filter(&mut self, _packet: &packet::Packet, data: &[u8], _seen: &Seen) -> Verdict {
+            match data.get(2) {
+                Some(1) => Verdict::Drop,
+                Some(2) => Verdict::Replace(vec![0x80, 0, 3, 0, 0, 0]),
+                _ => Verdict::Forward,
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_filter_drops_and_changes_the_packets() {
+        let (console, stdout, _) = console();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let hooks = Hooks {
+            hooks: Arc::new(Mutex::new(vec![Box::new(Recorder(seen.clone()))])),
+            filters: Arc::new(Filters {
+                rules: None,
+                program: Mutex::new(vec![Box::new(Pick)]),
+            }),
+        };
+        let (mut source, reader) = tokio::io::duplex(64);
+        let (writer, mut target) = tokio::io::duplex(64);
+        let (packets, packets_receiver) = mpsc::unbounded_channel();
+        let direction = Direction::new(1, true, &settings(5122, ""), &console, &hooks);
+        let pump = tokio::spawn(direction.pump(reader, writer, packets_receiver));
+
+        // The IDs 1, 2 and 4, and the start of the ID 1 again: it waits, and
+        // an injected packet can go before it.
+        source
+            .write_all(b"\x80\0\x01\0\0\0\x80\0\x02\0\0\0\x80\0\x04\0\0\0\x80")
+            .await
+            .unwrap();
+        let mut received = vec![0; 12];
+        target.read_exact(&mut received).await.unwrap();
+        assert_eq!(received, b"\x80\0\x03\0\0\0\x80\0\x04\0\0\0");
+        packets.send(vec![0x7d, 0x00]).unwrap();
+        let mut injected = [0; 2];
+        target.read_exact(&mut injected).await.unwrap();
+        assert_eq!(injected, [0x7d, 0x00]);
+        // The rest of the packet, an unknown one, and one that never ends.
+        source.write_all(b"\0\x01\0\0\0").await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        source.write_all(b"\x99\0\x01").await.unwrap();
+        let mut unknown = [0; 3];
+        target.read_exact(&mut unknown).await.unwrap();
+        source.write_all(b"\x80\0\x01").await.unwrap();
+        drop(source);
+        let mut rest = Vec::new();
+        target.read_to_end(&mut rest).await.unwrap();
+        pump.await.unwrap();
+        assert_eq!(
+            (&unknown, rest.as_slice()),
+            (b"\x99\0\x01", &b"\x80\0\x01"[..])
+        );
+
+        let output = strip_style(&stdout.text());
+        assert_eq!(
+            output
+                .matches("Filter: dropped host 80 00 01 00 00 00\n")
+                .count(),
+            2
+        );
+        assert!(
+            output.contains("Filter: changed to host 80 00 03 00 00 00\n"),
+            "{output}"
+        );
+        let seen = seen.lock().unwrap();
+        assert_eq!(
+            seen[..4],
+            [
+                "packet true 0x80 | 1 false dropped",
+                "packet true 0x80 | 1 false dropped",
+                "packet true 0x80 | 1 true",
+                "packet true 0x80 | 1 false",
+            ]
+        );
+    }
+
     /// Read one line of a control client.
     async fn read_line(reader: &mut (impl tokio::io::AsyncBufRead + Unpin)) -> String {
         use tokio::io::AsyncBufReadExt as _;
         let mut line = String::new();
         reader.read_line(&mut line).await.unwrap();
         line
+    }
+
+    /// The rules of a control client drop packets while it stays.
+    async fn control_rules(
+        mut control: tokio::io::BufReader<TcpStream>,
+        mut client: TcpStream,
+        mut game_server: TcpStream,
+    ) {
+        let mut injected = [0; 6];
+        // A rule of the client works until the client removes it or leaves.
+        control
+            .get_mut()
+            .write_all(
+                b"{\"rule\": \"hide\", \"when\": {\"side\": \"host\", \"packet\": 128}, \"drop\": true}\n{\"remove\": \"nope\"}\n",
+            )
+            .await
+            .unwrap();
+        let line = read_line(&mut control).await;
+        assert!(
+            line.contains("`nope` is not a rule of this client."),
+            "{line}"
+        );
+        let packet = [0x80, 0x00, 0x10, 0x00, 0x00, 0x00];
+        game_server.write_all(&packet).await.unwrap();
+        let line = read_line(&mut control).await;
+        assert!(line.ends_with(",\"dropped\":true}\n"), "{line}");
+        control
+            .get_mut()
+            .write_all(b"{\"remove\": \"hide\"}\n")
+            .await
+            .unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        game_server
+            .write_all(&[0x80, 0x00, 0x11, 0x00, 0x00, 0x00])
+            .await
+            .unwrap();
+        client.read_exact(&mut injected).await.unwrap();
+        assert_eq!(injected, [0x80, 0x00, 0x11, 0x00, 0x00, 0x00]);
+
+        control
+            .get_mut()
+            .write_all(
+                b"{\"rule\": \"hide\", \"when\": {\"side\": \"host\", \"packet\": 128}, \"drop\": true}\n",
+            )
+            .await
+            .unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        drop(control);
+        let mut back = false;
+        for _ in 0..50 {
+            game_server.write_all(&packet).await.unwrap();
+            let read = client.read_exact(&mut injected);
+            let wait = std::time::Duration::from_millis(50);
+            if tokio::time::timeout(wait, read).await.is_ok() {
+                back = true;
+                break;
+            }
+        }
+        assert!(back, "the rule stayed after its client left");
     }
 
     #[tokio::test]
@@ -1179,6 +1438,8 @@ Rules:
         );
         wait_for(&stdout, "Inject: control -> host 80 00 0f 00 00 00\n").await;
         wait_for(&stderr, "Control: Command `not json` is not valid JSON: ").await;
+
+        control_rules(control, client, game_server).await;
     }
 
     #[tokio::test]

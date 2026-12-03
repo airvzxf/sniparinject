@@ -38,6 +38,12 @@ pub fn parse(settings: &Settings, is_host: bool, data: &[u8], output: &mut Outpu
 /// Show the packets of a parse as [`parse`] does: one line for each packet,
 /// the error on the error output, and the events in the JSON file.
 pub fn print_parsed(settings: &Settings, parsed: &Parsed, output: &mut Output<'_>) {
+    show_parsed(settings, parsed, output);
+    write_json(settings, parsed, false, output);
+}
+
+/// Show the packets of a parse on the console only.
+pub(crate) fn show_parsed(settings: &Settings, parsed: &Parsed, output: &mut Output<'_>) {
     for event in parsed.events.iter().filter(|event| event.display()) {
         let message = match event {
             Event::Packet(packet) => packet_line(packet),
@@ -48,7 +54,6 @@ pub fn print_parsed(settings: &Settings, parsed: &Parsed, output: &mut Output<'_
     if let Some(error) = &parsed.error {
         let _ = writeln!(output.stderr, "{}", error_lines(error));
     }
-    write_json(settings, parsed, false, output);
 }
 
 /// Read the packets of the game data as structured events.
@@ -80,28 +85,37 @@ pub fn parse_packets(settings: &Settings, is_host: bool, data: &[u8]) -> Parsed 
 /// the parser shows it as before.
 #[must_use]
 pub fn complete_length(settings: &Settings, is_host: bool, data: &[u8]) -> usize {
+    packet_sizes(settings, is_host, data).iter().sum()
+}
+
+/// The size of each complete packet at the start of the data, as
+/// [`complete_length`] measures them.
+pub(crate) fn packet_sizes(settings: &Settings, is_host: bool, data: &[u8]) -> Vec<usize> {
     let mut game = Game::new(settings, is_host, data);
     let Ok(side) = game.side_settings() else {
-        return data.len();
+        return vec![data.len()];
     };
     let actions = truthy_map(side.get_str("actions"));
 
+    let mut sizes = Vec::new();
     let mut offset = 0;
     while data.len() - offset >= 2 {
         let packet_id = u16::from_le_bytes([data[offset], data[offset + 1]]);
-        let Some(action) = actions.get(&Value::Int(packet_id.into())) else {
-            return data.len();
-        };
-        let Some(packet_size) = game.packet_size(truthy_map(Some(action)), offset) else {
-            return data.len();
+        let packet_size = actions
+            .get(&Value::Int(packet_id.into()))
+            .and_then(|action| game.packet_size(truthy_map(Some(action)), offset));
+        let Some(packet_size) = packet_size else {
+            sizes.push(data.len() - offset);
+            return sizes;
         };
         if offset + packet_size > data.len() {
             break;
         }
         offset += packet_size;
+        sizes.push(packet_size);
     }
 
-    offset
+    sizes
 }
 
 /// A mapping of the settings, or an empty one when it is missing or false.

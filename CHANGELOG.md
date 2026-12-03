@@ -13,6 +13,12 @@ project uses [Semantic Versioning](https://semver.org/).
   packets or prints a message. The packets can carry values of the packet that
   matched, as `'{ID}'`. The rules are read again when the settings file
   changes.
+- The proxy can drop or change the packets on their way: with `drop` or
+  `change` in a rule, or with a `Filter` that a Rust program adds with
+  `Proxy::add_filter`. The `json_file` marks the packets that did not go
+  through as they were with `"dropped": true`.
+- The `Proxy.control` clients can add and remove rules. The rules of a client
+  end when it leaves.
 
 ## [2.2.0] - 2026-12-02
 

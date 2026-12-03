@@ -31,6 +31,8 @@ Rules:
     once: Yes | No
     inject: \fIpackets\fP
     log: \fItext\fP
+    drop: Yes | No
+    change: \fImapping\fP
 Display:
   include: \fIpatterns\fP
   exclude: \fIpatterns\fP
@@ -320,10 +322,12 @@ Each key is the name of a rule, with
 .B when
 or
 .BR every ,
-and
+and at least one of
 .BR inject ,
-.B log
-or both.
+.BR log ,
+.B drop
+and
+.BR change .
 The packets that the proxy injects do not run any rule, and a rule runs at
 most 20 times in one second.
 The rules are read again when the settings file changes; while the new ones
@@ -391,6 +395,21 @@ The packet goes on the connection of the packet that matched.
 Print a message, with the same
 .BI { name }
 places.
+.TP
+.B drop: Yes
+Do not send the packet that matched to the other side.
+It needs
+.BR when .
+.TP
+.BI change: " mapping"
+Change the packet that matched before it goes to the other side: each key is
+the name of a struct and its value is the new value, as in
+.BR values .
+It needs
+.BR when ,
+and it can not be used with
+.BR drop .
+Both apply to every packet that matches, whatever the limits of the rule.
 .SH DISPLAY
 The optional
 .B Display
