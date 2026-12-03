@@ -6,6 +6,8 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-03
+
 ### Fixed
 
 - The README and the man page match the program: the base `Game` structure
@@ -222,7 +224,8 @@ project uses [Semantic Versioning](https://semver.org/).
 
 - First stable release.
 
-[Unreleased]: https://github.com/airvzxf/sniparinject/compare/v2.3.0...HEAD
+[Unreleased]: https://github.com/airvzxf/sniparinject/compare/v2.3.1...HEAD
+[2.3.1]: https://github.com/airvzxf/sniparinject/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/airvzxf/sniparinject/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/airvzxf/sniparinject/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/airvzxf/sniparinject/compare/v2.0.0...v2.1.0

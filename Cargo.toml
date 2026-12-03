@@ -1,6 +1,6 @@
 [package]
 name = "sniparinject"
-version = "2.3.0"
+version = "2.3.1"
 edition = "2024"
 rust-version = "1.85"
 description = "Sniff, parse and inject the packets of a network game, with the protocol described in a YAML file."
