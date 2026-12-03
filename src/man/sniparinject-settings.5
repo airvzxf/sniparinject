@@ -64,14 +64,10 @@ network interface or from a capture file, and prints one line for each
 packet that the settings describe.
 The settings are a YAML file, usually named
 .IR settings.yml ,
-given to the
-.B NetworkSniffer
-class:
+given to the command:
 .PP
 .EX
-from sniparinject.network_sniffer import NetworkSniffer
-
-NetworkSniffer(\(aqsettings.yml\(aq).start()
+sniparinject settings.yml
 .EE
 .PP
 The file is read again when it changes on disk, so the rules of the
@@ -750,9 +746,7 @@ Parse errors, for example a packet shorter than its structs, are written
 to standard error with the raw data, and the sniffer goes on with the next
 packet.
 .SH DIAGNOSTICS
-When the sniffer starts it stops with
-.B SettingsError
-and a list of every problem when:
+When the sniffer starts it stops with a list of every problem when:
 .BR Server " or " Game
 is missing,
 .B Game

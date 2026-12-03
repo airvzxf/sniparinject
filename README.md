@@ -4,13 +4,12 @@
 > with 1.6.0 on [PyPI][pypi], and no more releases will come there. The
 > settings files stay the same.
 
-It is the abbreviation of these three word: Sniffer, Parser and Inject.
-Intercept and read the network packets to find information about the game, but
-it could be useful for any network sniffer purpose. The injection is coming
-soon.
+It is the abbreviation of these three words: Sniffer, Parser and Inject.
+It reads the network packets of a game and prints them as your settings
+describe, and as a [proxy](#proxy) it can also inject, change and drop them. It
+could be useful for any other network protocol.
 
-This project is work in progress. Reefer to the [To-Do's][todo] list to check
-what is done and what is coming.
+Refer to the [To-Do's][todo] list to check what is done and what is coming.
 
 ## Run it
 
@@ -213,7 +212,9 @@ client after it leaves:
 
 A `Rules` section makes the proxy react by itself, without a program. A rule
 runs `when` a packet goes through, or `every` some seconds, and then it
-injects packets (with the keys of an `Inject` key) or prints a `log` message:
+injects packets (with the keys of an `Inject` key) or prints a `log` message.
+It needs the `Proxy` section, and the packets it names must be actions of
+`Game`:
 
 ```yaml
 Rules:
@@ -268,8 +269,8 @@ This example is for the game `Mana Plus`.
 ## Settings
 
 The man page `sniparinject-settings(5)` describes every key of the settings
-file. It is installed with the package: `man sniparinject-settings`, or
-`man -l src/man/sniparinject-settings.5` in the cloned repository.
+file. Read it with `man -l src/man/sniparinject-settings.5` in the cloned
+repository.
 
 This software **does not need** to **modify** any file in the **source code**.
 Create a `settings.yml` file which is able to add, modify or remove any parse
@@ -332,7 +333,8 @@ prints only the lines that match one of them, and `exclude` hides the lines
 that match any of them. `log_file` appends every line, also the hidden ones, to
 a file (relative to the settings file), so you can search it later with
 `grep`. Each line starts with the local date and time in milliseconds, and
-the proxy also writes there the packets it injects. Like the rest of the settings, it is read again when the file changes.
+the proxy also writes there the packets it injects. Like the rest of the
+settings, it is read again when the file changes.
 
 `json_file` appends each packet to a file as one JSON object per line
 ([JSON Lines](https://jsonlines.org/)), for other programs to read: its time,
@@ -361,7 +363,9 @@ This is the basic structure without any rule.
 ```yaml
 Game:
   node:
+    actions:
   host:
+    actions:
 ```
 
 ---
@@ -528,7 +532,7 @@ raw data could be `\x80\x00 \x0f\x00\x00\x00 \xf8`, I split intentional with
 spaces to be more clear. The rule in the example take the first
 `unsigned short` value as an action ID (`\x80\x00` equal to `0x80`), then
 extract as a `unsigned int` the monster ID, and the last byte as an unknown.
-The output will be `---> NPC Monster Check | ID 0x0000000f | 0xf8 |`. Note in
+The output will be `--> NPC Monster Check | ID 0x0000000f | f8 |`. Note in
 the monster ID that the raw data, and the output is different:
 `\x0f\x00\x00\x00` vs `0x0000000f`. It is because the numbers are read in
 `little-endian`: the first byte is the least significant one, and the output
@@ -557,7 +561,7 @@ Game:
 In every struct there is an option to add the name which will display before
 the value. In the follow example the first struct does not have the name, and
 the second has the name id. The output will be
-`---> NPC Monster Check | 56 | ID 78 |`.
+`--> NPC Monster Check | 56 | ID 78 |`.
 
 ```yaml
 Game:
@@ -574,7 +578,7 @@ Game:
 ---
 
 What happen if I do not use the `output` as an `hex`? It will show the raw
-data: `---> NPC Monster Check | ID b'\x0f\x00\x00\x00' |`
+data: `--> NPC Monster Check | ID b'\x0f\x00\x00\x00' |`
 
 ```yaml
 Game:
@@ -657,13 +661,13 @@ the ID `shop_options: &node_shop_options`. If the value is not in the map, it
 will print as usual.
 
 Given the raw data `\xc5\x00 \x00`, the output will be
-`---> Shop store | ID Buy |`.
+`--> Shop store | ID Buy |`.
 
 Given the raw data `\xc5\x00 \x01`, the output will be
-`---> Shop store | ID Sell |`.
+`--> Shop store | ID Sell |`.
 
 Given the raw data `\xc5\x00 \x5a`, the output will be
-`---> Shop store | ID 0x5a |`.
+`--> Shop store | ID 0x5a |`.
 
 ```yaml
 Game:
@@ -694,7 +698,7 @@ Formatting the `output` is possible with these options `zero_fill`,
   the property is set to `8`, it will display `0x000012`.
 - `auto_zero_fill` - Add zeros to the left taking the type of the structure.
   For example if you have an `integer` with `byte size of 4`, but the value
-  is `5`. The output without this option will be `0x05`, then if your next
+  is `5`. The output without this option will be `0x5`, then if your next
   value is `123456789` the output will be `0x75bcd15`. Keep aligned the output
   and using the property `auto_zero_fill: Yes` it will display both numbers
   as `0x00000005` and `0x075bcd15` because the
