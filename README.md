@@ -8,6 +8,11 @@
 > protocols work. Use it only with your own computers, servers and accounts, or
 > with the permission of their owners, and follow the rules of the game.
 
+> **It only works with connections that are not encrypted.** SniParInject reads
+> and changes the packets as they travel. If the game encrypts them, you need to
+> decrypt every packet, and encrypt it again to change it. Without the source
+> code of the game or access to the server, that can be almost impossible.
+
 It is the abbreviation of these three words: Sniffer, Parser and Inject.
 It reads the network packets of a game and prints them as your settings
 describe, and as a [proxy](#proxy) it can also inject, change and drop them. It

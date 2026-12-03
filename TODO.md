@@ -26,6 +26,13 @@
 - [x] Port it to Rust: one program in crates.io and a static executable,
   with the same settings files (2.0.0).
 
+- [ ] Explore the games that encrypt their connection. The parser needs plain
+  packets, so it does not work with them.
+    - [ ] Find which encryption the games use: a standard one (with public and
+      private keys) or their own protocol.
+    - [ ] Decide where the decryption belongs: in SniParInject, in a separate
+      tool, or in external pieces like the settings and the rules.
+
 ## Feature
 
 ### Settings are the goodies
