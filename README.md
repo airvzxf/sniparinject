@@ -176,7 +176,8 @@ or `Payload::Packet { id, values }` to the newest connection while
 To watch the traffic, a Rust program adds a `Hook` with `Proxy::add_hook`
 before `Proxy::run`: its `on_event` gets every packet of both sides, the
 injected ones too, after the proxy forwards them. A hook only watches; to
-answer a packet it keeps an `Injector` and sends with it.
+answer a packet it keeps an `Injector` and sends with it. To drop or change
+the packets on their way, it adds a `Filter` with `Proxy::add_filter`.
 
 Other programs, in any language, drive the proxy through `Proxy.control`: a
 TCP address (`127.0.0.1:7777`, or a port alone) or a Unix socket
@@ -199,7 +200,14 @@ nc 127.0.0.1 7777
 ```
 
 A command that can't be read gets a line with `"type": "rejected"`, its
-`message` and the `command`.
+`message` and the `command`. A client can also add a rule, with the keys of a
+`Rules` rule (see below), and remove it. The proxy removes the rules of a
+client after it leaves:
+
+```json
+{"rule": "quiet", "when": {"side": "host", "packet": 141}, "drop": true}
+{"remove": "quiet"}
+```
 
 ### Rules
 
@@ -232,6 +240,24 @@ Rules:
 `once: Yes` runs the rule once per connection. The injected packets don't run
 any rule, and a rule runs at most 20 times per second. Edit the rules while
 the proxy runs: they are read again when the file changes.
+
+A rule with `when` can also stop the packet that matched with `drop: Yes`, or
+change its fields with `change`, before it reaches the other side:
+
+```yaml
+Rules:
+  no chat:
+    when: {side: host, packet: 0x8d}
+    drop: Yes
+  all are acorns:
+    when: {side: host, packet: 0x9e}
+    change: {Kind: 7}
+```
+
+They apply to every packet that matches, whatever the `cooldown`, `once` and
+the limit per second. The console shows the packet as it was sent, and then
+what the filter did; in the `json_file` it has `"dropped": true`, and the
+changed packet comes next with `"injected": true`.
 
 ### Example
 

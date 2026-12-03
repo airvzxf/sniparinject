@@ -12,7 +12,13 @@ use crate::value::{Value, hex};
 /// sent by the proxy, has `"injected": true` at the end.
 #[must_use]
 pub fn event_line(event: &Event, time: &str, injected: bool) -> String {
-    let object = match event {
+    marked_line(event, time, injected, false)
+}
+
+/// The JSON line of an event. A packet that the proxy did not send on as it
+/// was has `"dropped": true` at the end.
+pub(crate) fn marked_line(event: &Event, time: &str, injected: bool, dropped: bool) -> String {
+    let mut object = match event {
         Event::Packet(packet) => {
             let mut object = JsonMap::new();
             object.insert("time".into(), json!(time));
@@ -38,6 +44,9 @@ pub fn event_line(event: &Event, time: &str, injected: bool) -> String {
             "raw": hex(&unknown.raw),
         }),
     };
+    if dropped && let Json::Object(map) = &mut object {
+        map.insert("dropped".into(), json!(true));
+    }
     finish(object, injected)
 }
 

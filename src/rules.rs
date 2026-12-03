@@ -1,6 +1,7 @@
 //! React to the packets that go through the proxy with the `Rules` settings:
 //! when a packet matches, or every some seconds, a rule injects packets,
-//! which can carry values of the packet that matched, or prints a message.
+//! which can carry values of the packet that matched, or prints a message. A
+//! rule can also drop the packet that matched, or change its fields.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -10,8 +11,9 @@ use std::time::{Duration, Instant};
 use fancy_regex::Regex;
 
 use crate::display::{Console, report};
+use crate::filter::Verdict;
 use crate::game::{is_rest, size_count, struct_format};
-use crate::inject::{Side, pack, parse_raw};
+use crate::inject::{Side, change_field, pack, parse_raw};
 use crate::packet::{Content, Event, Field, Item, Packet};
 use crate::proxy::{Hook, Injector, Seen};
 use crate::settings::{LiveSettings, Settings};
@@ -38,6 +40,15 @@ pub struct Rule {
     once: bool,
     injections: Vec<Injected>,
     log: Option<Vec<Part>>,
+    effect: Option<Effect>,
+}
+
+/// What a rule does to the packet that matched.
+#[derive(Clone, Debug)]
+enum Effect {
+    Drop,
+    /// The new values of the fields, with the `{field}` places.
+    Change(Vec<(String, Value)>),
 }
 
 /// What makes a rule run.
@@ -123,7 +134,7 @@ pub fn build_rules(settings: &Map) -> Result<Vec<Rule>, Vec<String>> {
     }
 }
 
-fn build_rule(settings: &Map, name: &Value, rule: &Value) -> Result<Rule, String> {
+pub(crate) fn build_rule(settings: &Map, name: &Value, rule: &Value) -> Result<Rule, String> {
     let path = format!("Rules.{name}");
     let Value::Map(rule) = rule else {
         return Err(format!("{path} must be a mapping."));
@@ -165,8 +176,9 @@ fn build_rule(settings: &Map, name: &Value, rule: &Value) -> Result<Rule, String
             Some(parts)
         }
     };
-    if injections.is_empty() && log.is_none() {
-        return Err(format!("{path} needs `inject` or `log`."));
+    let effect = build_effect(settings, &path, rule, &trigger, &sample)?;
+    if injections.is_empty() && log.is_none() && effect.is_none() {
+        return Err(format!("{path} needs `inject`, `log`, `drop` or `change`."));
     }
 
     Ok(Rule {
@@ -176,7 +188,69 @@ fn build_rule(settings: &Map, name: &Value, rule: &Value) -> Result<Rule, String
         once: rule.get_str("once").is_some_and(Value::truthy),
         injections,
         log,
+        effect,
     })
+}
+
+/// Read the `drop` or the `change` of a rule.
+fn build_effect(
+    settings: &Map,
+    path: &str,
+    rule: &Map,
+    trigger: &Trigger,
+    sample: &[Field],
+) -> Result<Option<Effect>, String> {
+    let drops = rule.get_str("drop").is_some_and(Value::truthy);
+    let change = match rule.get_str("change") {
+        None | Some(Value::None) => None,
+        Some(Value::Map(change)) if !change.is_empty() => Some(change),
+        Some(_) => return Err(format!("{path}.change must be a mapping of fields.")),
+    };
+    if !drops && change.is_none() {
+        return Ok(None);
+    }
+    if drops && change.is_some() {
+        return Err(format!("{path} needs `drop` or `change`, not both."));
+    }
+    let Trigger::Packet { side, id, .. } = trigger else {
+        return Err(format!("{path}: `drop` and `change` need `when`."));
+    };
+    let Some(change) = change else {
+        return Ok(Some(Effect::Drop));
+    };
+
+    let fields: Vec<(String, Value)> = change
+        .iter()
+        .map(|(name, value)| (name.py_str(), value.clone()))
+        .collect();
+    // The values must fit the packet also with the values of the fields.
+    let mut data = vec![0; usize::from(u16::MAX)];
+    change_packet(settings, *side, *id, &fields, sample, &mut data)
+        .map_err(|error| format!("{path}.change.{error}"))?;
+    Ok(Some(Effect::Change(fields)))
+}
+
+/// Put the new values in the bytes of a packet.
+fn change_packet(
+    settings: &Map,
+    side: Side,
+    id: u16,
+    change: &[(String, Value)],
+    fields: &[Field],
+    data: &mut Vec<u8>,
+) -> Result<(), String> {
+    let action = settings
+        .get_str("Game")
+        .and_then(|game| game.get(side.name()))
+        .and_then(|side| side.get("actions"))
+        .and_then(|actions| actions.as_map().get(&Value::Int(id.into())))
+        .unwrap_or(&Value::None);
+    for (name, value) in change {
+        fill_value(value, fields)
+            .and_then(|value| change_field(action, data, name, &value))
+            .map_err(|error| format!("{name}: {error}."))?;
+    }
+    Ok(())
 }
 
 /// Read the packet that a rule waits for. It also gives the fields of that
@@ -481,11 +555,30 @@ struct History {
     next: Option<Instant>,
 }
 
-/// Runs the rules of the settings, read again when the file changes.
+/// A rule at work.
+struct Entry {
+    rule: Rule,
+    history: History,
+    /// The control client that gave the rule, or none for the settings.
+    client: Option<u64>,
+}
+
+impl Entry {
+    fn new(rule: Rule, client: Option<u64>) -> Self {
+        Self {
+            rule,
+            history: History::default(),
+            client,
+        }
+    }
+}
+
+/// Runs the rules of the settings, read again when the file changes, and the
+/// rules of the control clients.
 pub(crate) struct Engine {
     settings: LiveSettings,
     revision: u64,
-    rules: Vec<(Rule, History)>,
+    rules: Vec<Entry>,
     injector: Injector,
     console: Console,
     /// The connection of the `every` rules.
@@ -502,7 +595,10 @@ impl Engine {
         Self {
             settings: LiveSettings::new(settings),
             revision: 0,
-            rules: with_history(rules),
+            rules: rules
+                .into_iter()
+                .map(|rule| Entry::new(rule, None))
+                .collect(),
             injector,
             console,
             timed: None,
@@ -523,7 +619,11 @@ impl Engine {
             return;
         }
         match build_rules(root.as_map()) {
-            Ok(rules) => self.rules = with_history(rules),
+            Ok(rules) => {
+                self.rules.retain(|entry| entry.client.is_some());
+                let rules = rules.into_iter().map(|rule| Entry::new(rule, None));
+                self.rules.splice(0..0, rules);
+            }
             Err(problems) => self.console.with(|output| {
                 for problem in problems {
                     let _ = writeln!(output.stderr, "{problem}");
@@ -532,12 +632,77 @@ impl Engine {
         }
     }
 
+    /// Add the rule of a control client, in place of its rule with that name.
+    pub(crate) fn add(&mut self, client: u64, rule: Rule) {
+        self.remove(client, &rule.name);
+        self.rules.push(Entry::new(rule, Some(client)));
+    }
+
+    /// Remove a rule of a control client. It tells whether there was one.
+    pub(crate) fn remove(&mut self, client: u64, name: &str) -> bool {
+        let count = self.rules.len();
+        self.rules
+            .retain(|entry| entry.client != Some(client) || entry.rule.name != name);
+        self.rules.len() < count
+    }
+
+    /// Remove every rule of a control client that left.
+    pub(crate) fn leave(&mut self, client: u64) {
+        self.rules.retain(|entry| entry.client != Some(client));
+    }
+
+    /// Whether a rule can drop or change the packet that starts with the
+    /// data, which can be shorter than the id.
+    pub(crate) fn holds(&mut self, from_host: bool, data: &[u8]) -> bool {
+        self.refresh();
+        self.rules.iter().any(|entry| match &entry.rule.trigger {
+            Trigger::Packet { side, id, .. } => {
+                entry.rule.effect.is_some()
+                    && (*side == Side::Host) == from_host
+                    && id.to_le_bytes().starts_with(&data[..data.len().min(2)])
+            }
+            Trigger::Every(_) => false,
+        })
+    }
+
+    /// What the rules do to a packet, with all its bytes in `data`. The
+    /// limits of the rules do not apply, so no packet slips through.
+    pub(crate) fn filter(&mut self, packet: &Packet, data: &[u8]) -> Verdict {
+        let settings = self.settings.current().root().as_map();
+        let side = if packet.from_host {
+            Side::Host
+        } else {
+            Side::Node
+        };
+        let mut changed = data.to_vec();
+        for Entry { rule, .. } in &self.rules {
+            let Some(effect) = rule.effect.as_ref().filter(|_| rule.waits_for(packet)) else {
+                continue;
+            };
+            let Effect::Change(change) = effect else {
+                return Verdict::Drop;
+            };
+            let mut new = changed.clone();
+            match change_packet(settings, side, packet.id, change, &packet.fields, &mut new) {
+                Ok(()) => changed = new,
+                Err(error) => self.console.with(|output| {
+                    let _ = writeln!(output.stderr, "Rules.{}.change.{error}", rule.name);
+                }),
+            }
+        }
+        if changed == data {
+            Verdict::Forward
+        } else {
+            Verdict::Replace(changed)
+        }
+    }
+
     /// Run the `every` rules that are due on the newest connection.
     pub(crate) fn tick(&mut self, connection: u64, now: Instant) {
         self.refresh();
         let restart = self.timed.replace(connection) != Some(connection);
         for index in 0..self.rules.len() {
-            let (rule, history) = &mut self.rules[index];
+            let Entry { rule, history, .. } = &mut self.rules[index];
             let Trigger::Every(time) = rule.trigger else {
                 continue;
             };
@@ -557,7 +722,9 @@ impl Engine {
     fn packet(&mut self, packet: &Packet, connection: u64, now: Instant) {
         self.refresh();
         for index in 0..self.rules.len() {
-            if self.rules[index].0.waits_for(packet) {
+            let rule = &self.rules[index].rule;
+            let acts = rule.log.is_some() || !rule.injections.is_empty();
+            if acts && rule.waits_for(packet) {
                 self.run(index, &packet.fields, connection, now);
             }
         }
@@ -565,7 +732,7 @@ impl Engine {
 
     /// Run a rule, unless its limits stop it.
     fn run(&mut self, index: usize, fields: &[Field], connection: u64, now: Instant) {
-        let (rule, history) = &mut self.rules[index];
+        let Entry { rule, history, .. } = &mut self.rules[index];
         let resting = history
             .last
             .is_some_and(|last| now.duration_since(last) < rule.cooldown);
@@ -614,13 +781,6 @@ impl Engine {
             }
         }
     }
-}
-
-fn with_history(rules: Vec<Rule>) -> Vec<(Rule, History)> {
-    rules
-        .into_iter()
-        .map(|rule| (rule, History::default()))
-        .collect()
 }
 
 impl Rule {
@@ -767,7 +927,27 @@ Game:
             ("{log: x}", "Rules.test needs `when` or `every`, not both."),
             (
                 &format!("{{{when}}}"),
-                "Rules.test needs `inject` or `log`.",
+                "Rules.test needs `inject`, `log`, `drop` or `change`.",
+            ),
+            (
+                "{every: 1, drop: Yes}",
+                "Rules.test: `drop` and `change` need `when`.",
+            ),
+            (
+                &format!("{{{when}, drop: Yes, change: {{ID: 1}}}}"),
+                "Rules.test needs `drop` or `change`, not both.",
+            ),
+            (
+                &format!("{{{when}, change: 5}}"),
+                "Rules.test.change must be a mapping of fields.",
+            ),
+            (
+                &format!("{{{when}, change: {{Nope: 1}}}}"),
+                "Rules.test.change.Nope: the packet has no field `Nope`.",
+            ),
+            (
+                &format!("{{{when}, change: {{Kind: 40000}}}}"),
+                "Rules.test.change.Kind: needs a number from -32768 to 32767, not 40000.",
             ),
             (
                 "{every: 0.01, log: x}",
@@ -795,6 +975,52 @@ Game:
         let text =
             format!("{{{when}, inject: {{side: node, packet: 0x9f, values: ['{{Owner}}']}}}}");
         assert!(rule(&text).unwrap_err().contains("needs a number"));
+    }
+
+    #[test]
+    fn the_rules_drop_and_change_the_packets() {
+        let verdict = |rules: &str, side: bool, data: &[u8]| {
+            let root = load(rules);
+            let settings = Settings::from_value("/nonexistent/settings.yml", root.clone());
+            let injector = Proxy::new(settings.clone()).unwrap().injector("rule");
+            let console = Console::new(SharedBuffer::default(), SharedBuffer::default());
+            let built = build_rules(root.as_map()).unwrap();
+            let mut engine = Engine::new(settings.clone(), built, injector, console);
+            let event = crate::parse_packets(&settings, side, data).events.remove(0);
+            let Event::Packet(packet) = event else {
+                panic!("{event:?}");
+            };
+            assert!(engine.holds(side, &data[..1]) && engine.holds(side, data));
+            assert!(!engine.holds(!side, data) && !engine.holds(side, b"\x01\0"));
+            engine.filter(&packet, data)
+        };
+        let item = b"\x9e\0\x0f\0\0\0\x07\0Bob\0";
+        let when = "when: {side: host, packet: 0x9e, fields: {Kind: Acorn}}";
+        let other = "when: {side: host, packet: 0x9e, fields: {Kind: 8}}";
+        assert_eq!(
+            verdict(&format!("  a: {{{when}, drop: Yes}}\n"), true, item),
+            Verdict::Drop
+        );
+        assert_eq!(
+            verdict(&format!("  a: {{{other}, drop: Yes}}\n"), true, item),
+            Verdict::Forward
+        );
+        // The second rule also sees the packet as it was sent.
+        let rules = format!(
+            "  a: {{{when}, change: {{Kind: 8, Owner: Al}}}}\n  b: {{{when}, change: {{ID: '{{Kind}}'}}}}\n"
+        );
+        assert_eq!(
+            verdict(&rules, true, item),
+            Verdict::Replace(b"\x9e\0\x07\0\0\0\x08\0Al\0\0".to_vec())
+        );
+        assert_eq!(
+            verdict(
+                "  a: {when: {side: node, packet: 0x8c}, change: {Message: '{Message} all'}}\n",
+                false,
+                b"\x8c\0\x06\0hi"
+            ),
+            Verdict::Replace(b"\x8c\0\x0a\0hi all".to_vec())
+        );
     }
 
     #[test]

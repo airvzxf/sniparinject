@@ -7,7 +7,7 @@ use std::str::FromStr;
 use evdev::KeyCode;
 
 use crate::game::{Format, GameError, is_rest, size_count, struct_format, struct_label};
-use crate::structs::StructType;
+use crate::structs::{REPEAT_TYPE, StructType};
 use crate::value::{Map, Value};
 
 /// The key names that mean the key on either side of the keyboard.
@@ -286,22 +286,7 @@ pub(crate) fn pack(
     let mut body = Vec::new();
     for (index, (field, value)) in structs.iter().zip(values).enumerate() {
         let number = index + 1;
-        let format = if is_rest(field) {
-            let length = match value {
-                Value::Str(text) => text.len(),
-                Value::Bytes(bytes) => bytes.len(),
-                _ => 0,
-            };
-            Format {
-                kind: StructType::Chars(length),
-                count: 1,
-                size: length,
-            }
-        } else {
-            let type_name = field.get("type").unwrap_or(&Value::None);
-            let count = size_count(field, number).map_err(|GameError(error)| error)?;
-            struct_format(type_name, count).map_err(|GameError(error)| error)?
-        };
+        let format = value_format(field, number, value)?;
         pack_struct(&format, value, &mut body).map_err(|reason| {
             fail(format!(
                 "the struct {} {reason}",
@@ -318,6 +303,73 @@ pub(crate) fn pack(
     }
     data.extend(body);
     Ok(data)
+}
+
+/// The format to pack a value with. A struct with `size: rest` takes the size
+/// of the value.
+fn value_format(field: &Value, number: usize, value: &Value) -> Result<Format, String> {
+    if is_rest(field) {
+        let length = match value {
+            Value::Str(text) => text.len(),
+            Value::Bytes(bytes) => bytes.len(),
+            _ => 0,
+        };
+        return Ok(Format {
+            kind: StructType::Chars(length),
+            count: 1,
+            size: length,
+        });
+    }
+    let type_name = field.get("type").unwrap_or(&Value::None);
+    let count = size_count(field, number).map_err(|GameError(error)| error)?;
+    struct_format(type_name, count).map_err(|GameError(error)| error)
+}
+
+/// Change the value of one struct in the bytes of a packet of the action.
+/// The other bytes stay as they are, except the length of a variable length
+/// packet when its last text changes size.
+pub(crate) fn change_field(
+    action: &Value,
+    data: &mut Vec<u8>,
+    name: &str,
+    value: &Value,
+) -> Result<(), String> {
+    let structs = match action.get("structs") {
+        Some(Value::List(structs)) => structs.as_slice(),
+        _ => &[],
+    };
+    let variable = action.get("variable_length").is_some_and(Value::truthy);
+    let mut start = if variable { 4 } else { 2 };
+    for (index, field) in structs.iter().enumerate() {
+        let number = index + 1;
+        let kind = field.get("type").unwrap_or(&Value::None).py_str();
+        if kind.eq_ignore_ascii_case(REPEAT_TYPE) {
+            break;
+        }
+        let end = if is_rest(field) {
+            data.len()
+        } else {
+            start + value_format(field, number, value)?.size
+        };
+        if field.get("name").is_none_or(|found| found.py_str() != name) {
+            start = end;
+            continue;
+        }
+
+        if start > end || end > data.len() {
+            return Err("the packet is too short".to_owned());
+        }
+        let mut bytes = Vec::new();
+        pack_struct(&value_format(field, number, value)?, value, &mut bytes)?;
+        data.splice(start..end, bytes);
+        if variable {
+            let length = u16::try_from(data.len())
+                .map_err(|_| "the packet is longer than 65535 bytes".to_owned())?;
+            data[2..4].copy_from_slice(&length.to_le_bytes());
+        }
+        return Ok(());
+    }
+    Err(format!("the packet has no field `{name}`"))
 }
 
 /// Pack the value of one struct. A struct with a size above 1 takes a list

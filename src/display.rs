@@ -8,7 +8,7 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use fancy_regex::Regex;
 
-use crate::json::{error_line, event_line};
+use crate::json::{error_line, marked_line};
 use crate::packet::Parsed;
 use crate::settings::Settings;
 use crate::value::Value;
@@ -90,6 +90,18 @@ pub fn show(settings: &Settings, message: &str, output: &mut Output<'_>) {
 /// hide any event, but the packets hidden by `display_message` are left out.
 /// `injected` marks the packets that the proxy injected.
 pub fn write_json(settings: &Settings, parsed: &Parsed, injected: bool, output: &mut Output<'_>) {
+    write_marked_json(settings, parsed, injected, false, output);
+}
+
+/// Append the events to the JSON file. `dropped` marks the packets that the
+/// proxy did not send on as they were.
+pub(crate) fn write_marked_json(
+    settings: &Settings,
+    parsed: &Parsed,
+    injected: bool,
+    dropped: bool,
+    output: &mut Output<'_>,
+) {
     let display = settings.section("Display").unwrap_or(&Value::None).as_map();
     let Some(json_file) = display.get_str("json_file").filter(|value| value.truthy()) else {
         return;
@@ -98,7 +110,7 @@ pub fn write_json(settings: &Settings, parsed: &Parsed, injected: bool, output: 
     let time = now();
     let mut text = String::new();
     for event in parsed.events.iter().filter(|event| event.display()) {
-        let _ = writeln!(text, "{}", event_line(event, &time, injected));
+        let _ = writeln!(text, "{}", marked_line(event, &time, injected, dropped));
     }
     if let Some(error) = &parsed.error {
         let _ = writeln!(text, "{}", error_line(error, &time, injected));
