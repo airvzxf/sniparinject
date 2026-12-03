@@ -9,6 +9,7 @@ project uses [Semantic Versioning](https://semver.org/).
 ### Added
 
 - The README says that the project is for educational purposes.
+- The README says that it only works with connections that are not encrypted.
 
 ### Fixed
 
