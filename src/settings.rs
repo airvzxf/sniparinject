@@ -11,6 +11,8 @@ use crate::yaml;
 pub struct Settings {
     path: PathBuf,
     root: Value,
+    /// When the file had changed for the last time before it was read.
+    modified: Option<SystemTime>,
 }
 
 impl Settings {
@@ -21,6 +23,7 @@ impl Settings {
     /// The file can not be read, it is not valid YAML, or it is empty.
     pub fn load(path: impl AsRef<Path>) -> Result<Self, String> {
         let path = path.as_ref();
+        let modified = modified(path);
         let text = std::fs::read_to_string(path).map_err(|error| {
             format!(
                 "Error: Can not read the settings file `{}`: {error}.",
@@ -38,6 +41,7 @@ impl Settings {
         Ok(Self {
             path: path.to_owned(),
             root,
+            modified,
         })
     }
 
@@ -54,6 +58,7 @@ impl Settings {
         Self {
             path: path.as_ref().to_owned(),
             root,
+            modified: modified(path.as_ref()),
         }
     }
 
@@ -97,18 +102,16 @@ impl Settings {
 /// new actions without a restart.
 pub struct LiveSettings {
     settings: Settings,
-    modified: Option<SystemTime>,
     revision: u64,
 }
 
 impl LiveSettings {
-    /// Watch the file of the settings.
+    /// Watch the file of the settings, also for the changes since it was
+    /// read.
     #[must_use]
     pub fn new(settings: Settings) -> Self {
-        let modified = modified(settings.path());
         Self {
             settings,
-            modified,
             revision: 0,
         }
     }
@@ -121,10 +124,11 @@ impl LiveSettings {
     /// The settings, read again when the file changed.
     pub fn current(&mut self) -> &Settings {
         let modified = modified(self.settings.path());
-        if modified != self.modified {
-            self.modified = modified;
+        if modified != self.settings.modified {
             self.revision += 1;
             self.settings = Settings::load_or_empty(self.settings.path());
+            // A change while the file was read must be read again.
+            self.settings.modified = modified;
         }
         &self.settings
     }
@@ -182,5 +186,27 @@ mod tests {
             Value::None
         ));
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_late_watcher_sees_the_earlier_changes() {
+        let path =
+            std::env::temp_dir().join(format!("sniparinject-live-{}.yml", std::process::id()));
+        std::fs::write(&path, "Game: before\n").unwrap();
+        let settings = Settings::load(&path).unwrap();
+        std::fs::write(&path, "Game: after\n").unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(SystemTime::now() + std::time::Duration::from_secs(5))
+            .unwrap();
+
+        let mut live = LiveSettings::new(settings);
+        let game = live.current().section("Game").map(Value::py_str);
+        std::fs::remove_file(&path).unwrap();
+
+        assert_eq!(game, Some("after".to_owned()));
+        assert_eq!(live.revision(), 1);
     }
 }
