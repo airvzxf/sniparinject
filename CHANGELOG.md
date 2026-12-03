@@ -6,6 +6,12 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- The README and the man page match the program: the base `Game` structure
+  passes `--check`, the outputs of the examples are the real ones, and the man
+  page starts the command instead of the Python class.
+
 ## [2.3.0] - 2026-12-02
 
 ### Added
