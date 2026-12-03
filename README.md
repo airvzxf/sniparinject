@@ -4,6 +4,10 @@
 > with 1.6.0 on [PyPI][pypi], and no more releases will come there. The
 > settings files stay the same.
 
+> **For educational purposes.** This project is for learning how network
+> protocols work. Use it only with your own computers, servers and accounts, or
+> with the permission of their owners, and follow the rules of the game.
+
 It is the abbreviation of these three words: Sniffer, Parser and Inject.
 It reads the network packets of a game and prints them as your settings
 describe, and as a [proxy](#proxy) it can also inject, change and drop them. It
@@ -265,6 +269,9 @@ changed packet comes next with `"injected": true`.
 This example is for the game `Mana Plus`.
 
 [![asciicast][ascii-mana-image]][ascii-mana-link]
+
+This is the original recording, from 2021: the Python version of SniParInject,
+written by hand and without artificial intelligence.
 
 ## Settings
 
