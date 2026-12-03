@@ -6,6 +6,8 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-02
+
 ### Added
 
 - The `Rules` settings answer the game without a program: when a packet with
@@ -214,7 +216,8 @@ project uses [Semantic Versioning](https://semver.org/).
 
 - First stable release.
 
-[Unreleased]: https://github.com/airvzxf/sniparinject/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/airvzxf/sniparinject/compare/v2.3.0...HEAD
+[2.3.0]: https://github.com/airvzxf/sniparinject/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/airvzxf/sniparinject/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/airvzxf/sniparinject/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/airvzxf/sniparinject/compare/v1.6.0...v2.0.0
