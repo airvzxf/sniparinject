@@ -98,6 +98,7 @@ impl Settings {
 pub struct LiveSettings {
     settings: Settings,
     modified: Option<SystemTime>,
+    revision: u64,
 }
 
 impl LiveSettings {
@@ -105,7 +106,16 @@ impl LiveSettings {
     #[must_use]
     pub fn new(settings: Settings) -> Self {
         let modified = modified(settings.path());
-        Self { settings, modified }
+        Self {
+            settings,
+            modified,
+            revision: 0,
+        }
+    }
+
+    /// How many times the settings were read again.
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// The settings, read again when the file changed.
@@ -113,6 +123,7 @@ impl LiveSettings {
         let modified = modified(self.settings.path());
         if modified != self.modified {
             self.modified = modified;
+            self.revision += 1;
             self.settings = Settings::load_or_empty(self.settings.path());
         }
         &self.settings

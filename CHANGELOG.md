@@ -6,6 +6,14 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- The `Rules` settings answer the game without a program: when a packet with
+  some values goes through the proxy, or every some seconds, a rule injects
+  packets or prints a message. The packets can carry values of the packet that
+  matched, as `'{ID}'`. The rules are read again when the settings file
+  changes.
+
 ## [2.2.0] - 2026-12-02
 
 ### Added
