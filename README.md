@@ -755,7 +755,7 @@ Enjoy!
 
 [todo]: https://github.com/airvzxf/sniparinject/blob/main/TODO.md
 
-[ascii-mana-image]: https://asciinema.org/a/R0mxcmrpWHzX96NDJyc7kyTDB.svg
+[ascii-mana-image]: docs/images/asciinema-mana-plus.png
 
 [ascii-mana-link]: https://asciinema.org/a/R0mxcmrpWHzX96NDJyc7kyTDB
 

@@ -6,6 +6,10 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- The README shows the preview of the terminal recording again.
+
 ## [2.3.1] - 2026-12-03
 
 ### Fixed
