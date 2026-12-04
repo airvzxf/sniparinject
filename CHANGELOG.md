@@ -10,6 +10,7 @@ project uses [Semantic Versioning](https://semver.org/).
 
 - The README says that the project is for educational purposes.
 - The README says that it only works with connections that are not encrypted.
+- The README links the repository with the settings and the bot of ManaPlus.
 
 ### Fixed
 
