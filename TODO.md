@@ -26,10 +26,22 @@
 - [x] Port it to Rust: one program in crates.io and a static executable,
   with the same settings files (2.0.0).
 
-- [ ] Explore the games that encrypt their connection. The parser needs plain
+- [x] Explore the games that encrypt their connection. The parser needs plain
   packets, so it does not work with them.
-    - [ ] Find which encryption the games use: a standard one (with public and
-      private keys) or their own protocol.
+    - [x] Find which encryption the games use: a standard one (with public and
+      private keys) or their own protocol. They use standard ciphers, but each
+      game exchanges the keys in its own way:
+        - Steam ([GameNetworkingSockets](https://github.com/ValveSoftware/GameNetworkingSockets)):
+          AES-256-GCM, with a Curve25519 key exchange.
+        - [Minecraft Java](https://minecraft.wiki/w/Java_Edition_protocol/Encryption):
+          AES-CFB8, with an RSA key exchange.
+        - World of Warcraft, as
+          [TrinityCore](https://github.com/TrinityCore/TrinityCore) implements
+          it: AES-256-GCM now, and RC4 in 3.3.5.
+        - Unity (Netcode for GameObjects): plain by default. The game can turn
+          on DTLS or TLS.
+        - Unreal: it has an AES-256-GCM component, which starts disabled. The
+          game decides if it uses it.
     - [x] Decide where the decryption belongs: in a separate tool for each
       game, not in SniParInject.
 
