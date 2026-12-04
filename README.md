@@ -769,7 +769,7 @@ Enjoy!
 
 [todo]: https://github.com/airvzxf/sniparinject/blob/main/TODO.md
 
-[video-image]: https://img.youtube.com/vi/nect82AEQdc/maxresdefault.jpg
+[video-image]: docs/images/video.jpg
 
 [video-link]: https://youtu.be/nect82AEQdc
 
