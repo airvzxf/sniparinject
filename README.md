@@ -15,7 +15,12 @@
 
 [![Watch the video: I can see everything this game says][video-image]][video-link]
 
-It is the abbreviation of these three words: Sniffer, Parser and Inject.
+The video shows SniParInject working with a real game, ManaPlus. The settings of
+the game and the bot that hunts alone are in [SniParInject ManaPlus][manaplus],
+ready for you to try.
+
+SniParInject is the abbreviation of these three words: Sniffer, Parser and
+Inject.
 It reads the network packets of a game and prints them as your settings
 describe, and as a [proxy](#proxy) it can also inject, change and drop them. It
 could be useful for any other network protocol.
@@ -762,6 +767,8 @@ Enjoy!
 
 
 [pypi]: https://pypi.org/project/sniparinject/
+
+[manaplus]: https://github.com/airvzxf/sniparinject-game-manaplus
 
 [releases]: https://github.com/airvzxf/sniparinject/releases
 
