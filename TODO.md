@@ -33,12 +33,12 @@
     - [x] Decide where the decryption belongs: in a separate tool for each
       game, not in SniParInject.
 
-- [ ] Create the repository
+- [x] Create the repository
   [sniparinject-game-veloren](https://github.com/airvzxf/sniparinject-game-veloren)
   for [Veloren Nemesis Edition](https://gitlab.com/airvzxf/veloren-nemesis).
-    - [ ] Explore the external tool that decompresses and compresses the
+    - [x] Explore the external tool that decompresses and compresses the
       messages of the game.
-    - [ ] Read, change, drop and inject the packets, and automate the game.
+    - [x] Read, change, drop and inject the packets, and automate the game.
 - [x] Rename the repository `manaplus-game-sniparinject` to
   [sniparinject-game-manaplus](https://github.com/airvzxf/sniparinject-game-manaplus),
   and update all its references: documents, YouTube, PyPI, crates.io and others.
