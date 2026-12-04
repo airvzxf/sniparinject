@@ -13,6 +13,8 @@
 > decrypt every packet, and encrypt it again to change it. Without the source
 > code of the game or access to the server, that can be almost impossible.
 
+[![Watch the video: I can see everything this game says][video-image]][video-link]
+
 It is the abbreviation of these three words: Sniffer, Parser and Inject.
 It reads the network packets of a game and prints them as your settings
 describe, and as a [proxy](#proxy) it can also inject, change and drop them. It
@@ -766,6 +768,10 @@ Enjoy!
 [rust]: https://www.rust-lang.org/tools/install
 
 [todo]: https://github.com/airvzxf/sniparinject/blob/main/TODO.md
+
+[video-image]: https://img.youtube.com/vi/nect82AEQdc/maxresdefault.jpg
+
+[video-link]: https://youtu.be/nect82AEQdc
 
 [ascii-mana-image]: docs/images/asciinema-mana-plus.png
 
