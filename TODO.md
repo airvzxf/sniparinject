@@ -30,8 +30,19 @@
   packets, so it does not work with them.
     - [ ] Find which encryption the games use: a standard one (with public and
       private keys) or their own protocol.
-    - [ ] Decide where the decryption belongs: in SniParInject, in a separate
-      tool, or in external pieces like the settings and the rules.
+    - [x] Decide where the decryption belongs: in a separate tool for each
+      game, not in SniParInject.
+
+- [ ] Create the repository
+  [sniparinject-game-veloren](https://github.com/airvzxf/sniparinject-game-veloren)
+  for [Veloren Nemesis Edition](https://gitlab.com/airvzxf/veloren-nemesis).
+    - [ ] Explore the external tool that decompresses and compresses the
+      messages of the game.
+    - [ ] Read, change, drop and inject the packets, and automate the game.
+- [ ] Rename the repository
+  [manaplus-game-sniparinject](https://github.com/airvzxf/manaplus-game-sniparinject)
+  to `sniparinject-game-manaplus`, and update all its references: documents,
+  YouTube, PyPI, crates.io and others.
 
 ## Feature
 
