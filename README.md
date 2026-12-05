@@ -285,6 +285,11 @@ This example is for the game `Mana Plus`.
 This is the original recording, from 2021: the Python version of SniParInject,
 written by hand and without artificial intelligence.
 
+Veloren Nemesis Edition compresses its messages, so it has its own program,
+[SniParInject Veloren][veloren]. This video shows its bot hunting alone:
+
+[![Watch the video: 4 sheep vs 1 bot][video-veloren-image]][video-veloren-link]
+
 ## Settings
 
 The man page `sniparinject-settings(5)` describes every key of the settings
@@ -770,6 +775,8 @@ Enjoy!
 
 [manaplus]: https://github.com/airvzxf/sniparinject-game-manaplus
 
+[veloren]: https://github.com/airvzxf/sniparinject-game-veloren
+
 [releases]: https://github.com/airvzxf/sniparinject/releases
 
 [rust]: https://www.rust-lang.org/tools/install
@@ -779,6 +786,10 @@ Enjoy!
 [video-image]: docs/images/video.jpg
 
 [video-link]: https://youtu.be/nect82AEQdc
+
+[video-veloren-image]: docs/images/video-veloren.jpg
+
+[video-veloren-link]: https://youtu.be/eOVZ6kJQiH8
 
 [ascii-mana-image]: docs/images/asciinema-mana-plus.png
 
