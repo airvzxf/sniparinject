@@ -285,8 +285,10 @@ This example is for the game `Mana Plus`.
 This is the original recording, from 2021: the Python version of SniParInject,
 written by hand and without artificial intelligence.
 
-Veloren Nemesis Edition compresses its messages, so it has its own program,
-[SniParInject Veloren][veloren]. This video shows its bot hunting alone:
+Veloren Nemesis Edition compresses its messages, so
+[SniParInject Veloren][veloren] adds a bridge that decompresses them into
+packets for the `Proxy` of SniParInject, and compresses them back. Its bot is a
+filter that injects the moves of the player. This video shows it hunting alone:
 
 [![Watch the video: 4 sheep vs 1 bot][video-veloren-image]][video-veloren-link]
 
