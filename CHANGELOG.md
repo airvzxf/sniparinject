@@ -6,6 +6,8 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-05
+
 ### Changed
 
 - **Breaking:** `packet::Packet::length` is an `Option<u32>`, so it can hold
@@ -244,7 +246,8 @@ project uses [Semantic Versioning](https://semver.org/).
 
 - First stable release.
 
-[Unreleased]: https://github.com/airvzxf/sniparinject/compare/v2.3.1...HEAD
+[Unreleased]: https://github.com/airvzxf/sniparinject/compare/v3.0.0...HEAD
+[3.0.0]: https://github.com/airvzxf/sniparinject/compare/v2.3.1...v3.0.0
 [2.3.1]: https://github.com/airvzxf/sniparinject/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/airvzxf/sniparinject/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/airvzxf/sniparinject/compare/v2.1.0...v2.2.0
