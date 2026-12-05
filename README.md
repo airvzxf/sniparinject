@@ -36,9 +36,9 @@ Every [release][releases] has a static executable for Linux x86-64,
 dependencies: libpcap and the C library are inside.
 
 ```bash
-sha256sum --check sniparinject-2.3.1-linux-x86_64.sha256
-chmod +x sniparinject-2.3.1-linux-x86_64
-./sniparinject-2.3.1-linux-x86_64 --version
+sha256sum --check sniparinject-3.0.0-linux-x86_64.sha256
+chmod +x sniparinject-3.0.0-linux-x86_64
+./sniparinject-3.0.0-linux-x86_64 --version
 ```
 
 To build it from the source, run `./script/build-static.bash` (it needs Docker
