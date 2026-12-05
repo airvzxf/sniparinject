@@ -46,6 +46,7 @@ Game:
         title: \fItext\fP
         display_message: Yes | No
         variable_length: Yes | No
+        length_size: 2 | 4
         structs:
           \- name: \fItext\fP
             type: \fIstruct type\fP
@@ -551,6 +552,15 @@ parse the body, and the bytes of the body that the
 .B structs
 do not take are printed in hex as
 .BR Data .
+.TP
+.BI length_size: " 2 | 4"
+The bytes of the length of a
+.B variable_length
+action: 2, an
+.BR "unsigned short" ,
+when it is missing, or 4, an
+.BR "unsigned int" ,
+for packets of more than 65535 bytes.
 .TP
 .BI structs: " list"
 How to split the bytes after the id, in order.
