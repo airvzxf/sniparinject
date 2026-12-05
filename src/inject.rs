@@ -6,7 +6,9 @@ use std::str::FromStr;
 
 use evdev::KeyCode;
 
-use crate::game::{Format, GameError, is_rest, size_count, struct_format, struct_label};
+use crate::game::{
+    Format, GameError, is_rest, length_size, size_count, struct_format, struct_label,
+};
 use crate::structs::{REPEAT_TYPE, StructType};
 use crate::value::{Map, Value};
 
@@ -297,12 +299,28 @@ pub(crate) fn pack(
 
     let mut data = id.to_le_bytes().to_vec();
     if action.get("variable_length").is_some_and(Value::truthy) {
-        let length = u16::try_from(body.len() + 4)
-            .map_err(|_| fail("the packet is longer than 65535 bytes".to_owned()))?;
-        data.extend(length.to_le_bytes());
+        let length_bytes = length_size(action.get("length_size"));
+        data.resize(2 + length_bytes, 0);
+        data.extend(body);
+        write_length(&mut data, length_bytes).map_err(fail)?;
+        return Ok(data);
     }
     data.extend(body);
     Ok(data)
+}
+
+/// Write the total length of a variable length packet after its id, in the
+/// `size` bytes that its action gives to the length.
+fn write_length(data: &mut [u8], size: usize) -> Result<(), String> {
+    let too_long = |max: u64| format!("the packet is longer than {max} bytes");
+    if size == 4 {
+        let length = u32::try_from(data.len()).map_err(|_| too_long(u32::MAX.into()))?;
+        data[2..6].copy_from_slice(&length.to_le_bytes());
+    } else {
+        let length = u16::try_from(data.len()).map_err(|_| too_long(u16::MAX.into()))?;
+        data[2..4].copy_from_slice(&length.to_le_bytes());
+    }
+    Ok(())
 }
 
 /// The format to pack a value with. A struct with `size: rest` takes the size
@@ -339,7 +357,8 @@ pub(crate) fn change_field(
         _ => &[],
     };
     let variable = action.get("variable_length").is_some_and(Value::truthy);
-    let mut start = if variable { 4 } else { 2 };
+    let size = length_size(action.get("length_size"));
+    let mut start = if variable { 2 + size } else { 2 };
     for (index, field) in structs.iter().enumerate() {
         let number = index + 1;
         let kind = field.get("type").unwrap_or(&Value::None).py_str();
@@ -363,9 +382,7 @@ pub(crate) fn change_field(
         pack_struct(&value_format(field, number, value)?, value, &mut bytes)?;
         data.splice(start..end, bytes);
         if variable {
-            let length = u16::try_from(data.len())
-                .map_err(|_| "the packet is longer than 65535 bytes".to_owned())?;
-            data[2..4].copy_from_slice(&length.to_le_bytes());
+            write_length(data, size)?;
         }
         return Ok(());
     }
@@ -483,6 +500,7 @@ Game:
     actions:
       0x89: {{structs: [{{name: Target, type: unsigned int}}, {{name: Action, type: unsigned char}}]}}
       0x8c: {{variable_length: true, structs: [{{name: Text, type: chars, size: 3}}]}}
+      0x8d: {{variable_length: true, length_size: 4, structs: [{{name: Text, type: chars, size: 3}}]}}
       0x7d:
       0x90: {{structs: [{{name: Points, type: short, size: 2}}]}}
   host:
@@ -523,6 +541,7 @@ Inject: {inject}
   keys:
     rightctrl+1: {side: node, packet: 0x89, values: [0x0f, 7]}
     rightctrl+2: {side: node, packet: 0x8c, values: ['hi!']}
+    rightctrl+5: {side: node, packet: 0x8d, values: ['hi!']}
     rightctrl+3: {side: node, packet: 0x7d}
     rightctrl+4: {side: node, packet: 0x90, values: [[1, -1]]}
     f5: {side: host, raw: 80 00 0f 00 00 00}",
@@ -532,6 +551,7 @@ Inject: {inject}
             Ok(vec![
                 injection("rightctrl+1", Side::Node, b"\x89\x00\x0f\x00\x00\x00\x07"),
                 injection("rightctrl+2", Side::Node, b"\x8c\x00\x07\x00hi!"),
+                injection("rightctrl+5", Side::Node, b"\x8d\x00\x09\x00\x00\x00hi!"),
                 injection("rightctrl+3", Side::Node, b"\x7d\x00"),
                 injection("rightctrl+4", Side::Node, b"\x90\x00\x01\x00\xff\xff"),
                 injection("f5", Side::Host, b"\x80\x00\x0f\x00\x00\x00"),

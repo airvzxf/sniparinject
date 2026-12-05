@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use fancy_regex::Regex;
 
 use crate::control::ControlAddress;
+use crate::game::LENGTH_SIZES;
 use crate::inject::{build_injections, key_codes, parse_keys};
 use crate::rules::build_rules;
 use crate::structs::{REPEAT_TYPE, REST_SIZE, StructType};
@@ -311,6 +312,28 @@ fn check_mapping<'a>(
     }
 }
 
+/// Check the `length_size` option of an action: the bytes of the length of a
+/// variable length packet.
+fn check_length_size(
+    name: &str,
+    option: Option<&Value>,
+    variable_length: bool,
+    problems: &mut Vec<String>,
+) {
+    let Some(option) = option.filter(|option| !matches!(option, Value::None)) else {
+        return;
+    };
+    let valid = matches!(option, Value::Int(size)
+        if usize::try_from(*size).is_ok_and(|size| LENGTH_SIZES.contains(&size)));
+    if !valid {
+        problems.push(format!("{name}.length_size must be 2 or 4."));
+    } else if !variable_length {
+        problems.push(format!(
+            "{name}.length_size needs `variable_length: Yes` in the action."
+        ));
+    }
+}
+
 /// Check one action of the settings and its structs.
 fn check_action(name: &str, packet_id: &Value, action: &Value, problems: &mut Vec<String>) {
     if !matches!(packet_id, Value::Int(_)) {
@@ -327,6 +350,14 @@ fn check_action(name: &str, packet_id: &Value, action: &Value, problems: &mut Ve
         }
     };
 
+    let variable_length = action.get_str("variable_length").is_some_and(Value::truthy);
+    check_length_size(
+        name,
+        action.get_str("length_size"),
+        variable_length,
+        problems,
+    );
+
     let structs = match action.get_str("structs") {
         None | Some(Value::None) => return,
         Some(Value::List(structs)) => structs,
@@ -336,7 +367,6 @@ fn check_action(name: &str, packet_id: &Value, action: &Value, problems: &mut Ve
         }
     };
 
-    let variable_length = action.get_str("variable_length").is_some_and(Value::truthy);
     for (index, value) in structs.iter().enumerate() {
         let location = format!("{name}.structs[{index}]");
         check_struct(&location, value, problems, true);
@@ -514,6 +544,31 @@ Game:
 
     fn check(text: &str) -> Result<(), String> {
         validate_settings(&yaml::load(text).expect("valid YAML"))
+    }
+
+    #[test]
+    fn length_size() {
+        let with = |action: &str| {
+            check(&format!(
+                "Server: {{ip: 1.2.3.4, port: 5122}}\nGame: {{host: {{actions: {{0x80: {action}}}}}}}\n"
+            ))
+        };
+        assert_eq!(with("{variable_length: Yes, length_size: 4}"), Ok(()));
+        assert_eq!(with("{variable_length: Yes, length_size: 2}"), Ok(()));
+        assert_eq!(
+            with("{variable_length: Yes, length_size: 3}"),
+            Err(
+                "The settings are not valid:\n  - Game.host.actions.128.length_size must be 2 or 4."
+                    .to_owned()
+            )
+        );
+        assert_eq!(
+            with("{length_size: 4}"),
+            Err(
+                "The settings are not valid:\n  - Game.host.actions.128.length_size needs `variable_length: Yes` in the action."
+                    .to_owned()
+            )
+        );
     }
 
     /// The valid settings with the struct 1 of the action 0x7e changed.

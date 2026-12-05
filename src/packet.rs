@@ -35,8 +35,9 @@ pub struct Packet {
     pub id: u16,
     /// The `title` of the action, or an empty text.
     pub title: String,
-    /// The length after the id, when the action has `variable_length`.
-    pub length: Option<u16>,
+    /// The length after the id, when the action has `variable_length`: two
+    /// bytes, or four with `length_size: 4`.
+    pub length: Option<u32>,
     /// The values of the structs of the action, in order.
     pub fields: Vec<Field>,
     /// The bytes of a variable length packet that no struct read.

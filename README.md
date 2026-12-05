@@ -662,6 +662,21 @@ Game:
         variable_length: Yes
 ```
 
+The length takes two bytes, so a packet has at most 65535 bytes. When the game
+sends bigger packets, set `length_size: 4` in the action: the four bytes after
+the ID are the total length. Given the raw data `\x01\x80 \x06\x00\x00\x00`,
+the output will be `<-- Big header | Length 6 |`.
+
+```yaml
+Game:
+  host:
+    actions:
+      0x8001:
+        title: Big header
+        variable_length: Yes
+        length_size: 4
+```
+
 ---
 
 With the `TCP` protocol, one game packet can be split across two or more TCP

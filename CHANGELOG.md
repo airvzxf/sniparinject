@@ -6,7 +6,15 @@ project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** `packet::Packet::length` is an `Option<u32>`, so it can hold
+  the length of the bigger packets.
+
 ### Added
+
+- The `length_size: 4` option of a `variable_length` action reads and writes a
+  length of four bytes, for packets of more than 65535 bytes.
 
 - The README says that the project is for educational purposes.
 - The README says that it only works with connections that are not encrypted.

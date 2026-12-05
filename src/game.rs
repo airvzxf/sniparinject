@@ -7,7 +7,30 @@ use crate::structs::{REPEAT_TYPE, REST_SIZE, StructType};
 use crate::text::{error_lines, packet_line, unknown_lines};
 use crate::value::{EMPTY_MAP, Map, Value, hex, int_hex};
 
-const HEADER_SIZE: usize = 4;
+/// The bytes of the length of a variable length packet, without the
+/// `length_size` option.
+pub(crate) const DEFAULT_LENGTH_SIZE: usize = 2;
+
+/// The values that the `length_size` option of an action can take.
+pub(crate) const LENGTH_SIZES: [usize; 2] = [2, 4];
+
+/// The bytes of the length of a variable length packet of the action: its
+/// `length_size` option, or two bytes.
+pub(crate) fn length_size(option: Option<&Value>) -> usize {
+    match option {
+        Some(Value::Int(4)) => 4,
+        _ => DEFAULT_LENGTH_SIZE,
+    }
+}
+
+/// Read a little endian length of two or four bytes.
+fn read_length(bytes: &[u8]) -> u32 {
+    match *bytes {
+        [low, high] => u16::from_le_bytes([low, high]).into(),
+        [a, b, c, d] => u32::from_le_bytes([a, b, c, d]),
+        _ => 0,
+    }
+}
 
 /// The game data or its settings can not be parsed. The text is the message.
 #[derive(Debug)]
@@ -420,7 +443,8 @@ impl<'a> Game<'a> {
 
         let mut next_packets = None;
         if action.get_str("variable_length").is_some_and(Value::truthy) {
-            let (length, next) = self.split_variable_length()?;
+            let size = length_size(action.get_str("length_size"));
+            let (length, next) = self.split_variable_length(size)?;
             packet.length = Some(length);
             next_packets = Some(next);
         }
@@ -438,22 +462,23 @@ impl<'a> Game<'a> {
         Ok(packet)
     }
 
-    /// Read the length of a variable length packet and keep only its body.
-    /// It returns the length and the next packets.
-    fn split_variable_length(&mut self) -> Result<(u16, &'a [u8])> {
-        if self.rest.len() < 2 {
+    /// Read the length of a variable length packet, of `size` bytes, and
+    /// keep only its body. It returns the length and the next packets.
+    fn split_variable_length(&mut self, size: usize) -> Result<(u32, &'a [u8])> {
+        if self.rest.len() < size {
             return error("The variable length packet has no length.");
         }
 
-        let length_bytes = self.take(2);
-        let length = u16::from_le_bytes([length_bytes[0], length_bytes[1]]);
-        let body_size = usize::from(length)
-            .checked_sub(HEADER_SIZE)
-            .filter(|size| *size <= self.rest.len());
+        let length = read_length(self.take(size));
+        let header = 2 + size;
+        let body_size = usize::try_from(length)
+            .ok()
+            .and_then(|length| length.checked_sub(header))
+            .filter(|body| *body <= self.rest.len());
         let Some(body_size) = body_size else {
             return error(format!(
                 "The packet length ({length}) does not match the data ({} bytes).",
-                self.rest.len() + HEADER_SIZE
+                self.rest.len() + header
             ));
         };
 
@@ -496,14 +521,12 @@ impl<'a> Game<'a> {
 
     fn packet_size(&self, action: &Map, offset: usize) -> Option<usize> {
         if action.get_str("variable_length").is_some_and(Value::truthy) {
-            if self.raw.len() - offset < HEADER_SIZE {
-                return Some(HEADER_SIZE);
+            let header = 2 + length_size(action.get_str("length_size"));
+            if self.raw.len() - offset < header {
+                return Some(header);
             }
-            let size = usize::from(u16::from_le_bytes([
-                self.raw[offset + 2],
-                self.raw[offset + 3],
-            ]));
-            return (size >= HEADER_SIZE).then_some(size);
+            let size = usize::try_from(read_length(&self.raw[offset + 2..offset + header])).ok()?;
+            return (size >= header).then_some(size);
         }
 
         let formats = self
@@ -721,6 +744,31 @@ Game:
         };
         assert_eq!((unknown.id, unknown.data.as_slice()), (5, &[1][..]));
         assert!(!unknown.display && !unknown.from_host);
+    }
+
+    #[test]
+    fn a_length_of_four_bytes_passes_64_kib() {
+        let settings = Settings::from_value(
+            "/nonexistent/settings.yml",
+            crate::yaml::load(
+                "Game: {host: {actions: {0x0102: {title: Big, variable_length: Yes, length_size: 4}}}}",
+            )
+            .unwrap(),
+        );
+        let total = 70_000_usize;
+        let mut data = vec![2, 1];
+        data.extend(u32::try_from(total).unwrap().to_le_bytes());
+        data.resize(total, 7);
+
+        assert_eq!(complete_length(&settings, true, &data[..total - 1]), 0);
+        assert_eq!(complete_length(&settings, true, &data), total);
+        let parsed = parse_packets(&settings, true, &data);
+        assert!(parsed.error.is_none());
+        let [Event::Packet(packet)] = parsed.events.as_slice() else {
+            panic!("one packet: {:?}", parsed.events);
+        };
+        assert_eq!(packet.length, Some(70_000));
+        assert_eq!(packet.data.len(), total - 6);
     }
 
     #[test]
