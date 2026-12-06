@@ -55,7 +55,7 @@
     - [x] Describe every message of the game in a `settings.yml`.
     - [x] Read, change, drop and inject the packets with the `Proxy` of
       SniParInject, and automate the game with its filters and injector.
-    - [ ] Record a new video that shows the output of SniParInject.
+    - [x] Record a new video that shows the output of SniParInject.
 - [x] Rename the repository `manaplus-game-sniparinject` to
   [sniparinject-game-manaplus](https://github.com/airvzxf/sniparinject-game-manaplus),
   and update all its references: documents, YouTube, PyPI, crates.io and others.
