@@ -806,7 +806,7 @@ Enjoy!
 
 [video-veloren-image]: docs/images/video-veloren.jpg
 
-[video-veloren-link]: https://youtu.be/eOVZ6kJQiH8
+[video-veloren-link]: https://youtu.be/iZZuBZAbNMk
 
 [ascii-mana-image]: docs/images/asciinema-mana-plus.png
 
