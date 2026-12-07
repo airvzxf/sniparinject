@@ -13,7 +13,7 @@ include = ["/src/*.rs", "/src/man/*", "/LICENSE", "/README.md", "/Cargo.toml"]
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 etherparse = "0.21.1"
 evdev = "0.13.2"
-fancy-regex = "0.20.2"
+fancy-regex = "0.21.0"
 half = "2.7.1"
 pcap = "2.5.0"
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
